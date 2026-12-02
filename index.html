@@ -498,7 +498,7 @@ const hasTrunk = s => s.up && ['tree', 'wide', 'fan'].includes(styleOf(s));
    up along the branch. packAuto tries these from roomiest to tightest and keeps the one whose shape best
    fits a screen or a landscape page. u = across the generations, v = away from the root. */
 /* lvl: 0..3 grouping strength; D: depth from which sons stack along the branch (Infinity = never) */
-function packLayout(s, side, lvl = 0, D = Infinity) {
+function packLayout(s, side, lvl = 0, D = Infinity, alt = false) {
   const GAP = side ? 8 : 14, B = side ? 20 : 15;
   const Z = lvl >= 2 && !side ? 58 : 0;
   const STEPV = side ? NW + 44 : STEP + (Z ? 34 : 0);
@@ -531,12 +531,12 @@ function packLayout(s, side, lvl = 0, D = Infinity) {
     if (d >= D) {
       // sons climb the branch, alternating sides, each with its own (stacked) branch
       const top = [STEPV * 0.55, STEPV * 0.55 + (side ? 0 : 30)], placed = [];
-      let alt = 0;
+      let alt2 = 0;
       n.children.forEach((k, i) => {
-        const un = place(k, d + 1), e = ext(un.items), leafy = un.items.length === 1, sd = leafy ? (alt++ % 2) : 1;
+        const un = place(k, d + 1), e = ext(un.items), leafy = un.items.length === 1, sd = leafy ? (alt2++ % 2) : alt && d === D ? (top[0] <= top[1] ? 0 : 1) : 1;
         const U = sd ? -e.u0 + 6 : -e.u1 - 6, V = top[sd] - e.v0;
         un.items.forEach(it => placed.push({ ...it, u: it.u + U, v: it.v + V }));
-        top[sd] = V + e.v1 + 10; if (!leafy) top[0] = Math.max(top[0], V + (e.v1 - e.v0) * 0 + 10);
+        top[sd] = V + e.v1 + 10; if (!leafy && sd === 1 && !alt) top[0] = Math.max(top[0], V + 10);
       });
       return { items: [me, ...placed], anchor: 0 };
     }
@@ -569,7 +569,7 @@ function packLayout(s, side, lvl = 0, D = Infinity) {
   return place(s.rootId, 0).items;
 }
 /* the compaction ladder, from roomiest to tightest; auto picks the first that fits the target shape */
-function packLevels(maxD) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= 1; D--) L.push([3, D]); return L; }
+function packLevels(maxD) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= 1; D--) L.push([3, D, true], [3, D, false]); return L; }
 const packCache = new Map();
 function packAuto(s, side) {
   const target = side ? 1 / 1.5 : 1.5;
@@ -577,8 +577,8 @@ function packAuto(s, side) {
   (function w(id, d) { const n = s.nodes[id]; maxD = Math.max(maxD, d); sig += id + ':' + n.name + ':' + (n.size || 1) + '(';
     n.children.forEach(c => w(c, d + 1)); sig += ')'; })(s.rootId, 0);
   if (packCache.has(sig)) return packCache.get(sig);
-  const levels = packLevels(maxD), measure = ([lvl, D]) => {
-    const items = packLayout(s, side, lvl, D);
+  const levels = packLevels(maxD), measure = ([lvl, D, alt]) => {
+    const items = packLayout(s, side, lvl, D, alt);
     let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
     for (const it of items) { a = Math.min(a, it.u - it.a / 2); b = Math.max(b, it.u + it.a / 2); c = Math.min(c, it.v - it.l / 2); d = Math.max(d, it.v + it.l / 2); }
     return { items, r: (b - a) / (d - c) };
