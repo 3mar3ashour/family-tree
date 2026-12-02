@@ -84,7 +84,7 @@ textarea{resize:vertical}
 #stage{position:relative;overflow:hidden;min-height:0}
 #svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}
 #svg.panning{cursor:grabbing}
-.branch{fill:none;stroke:var(--bark);stroke-linecap:round}
+.branch{fill:none;stroke:var(--bs,var(--bark));stroke-linecap:round}
 .trunk{fill:var(--bark)}
 .groundline{fill:var(--ground)}
 .node{cursor:grab}
@@ -93,9 +93,9 @@ textarea{resize:vertical}
 .node.drop .leaf{stroke:var(--accent);stroke-width:4;stroke-dasharray:6 4}
 .drophint{position:absolute;inset-block-end:64px;left:50%;transform:translateX(-50%);margin:0;background:var(--ink);color:var(--surface);
   padding:7px 12px;border-radius:8px;font-size:14px;pointer-events:none;z-index:4;max-width:calc(100% - 32px);text-align:center}
-.leaf{fill:url(#leafGrad);stroke:var(--leaf-2);stroke-width:1.2;transition:filter .15s}
-.vein{stroke:var(--vein);stroke-width:1.4;opacity:.35;fill:none}
-.name{font-family:var(--f-leaf);font-weight:700;fill:var(--leaf-ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.leaf{fill:var(--lf,url(#leafGrad));stroke:var(--ls,var(--leaf-2));stroke-width:1.2;transition:filter .15s}
+.vein{stroke:var(--lv,var(--vein));stroke-width:1.4;opacity:.35;fill:none}
+.name{font-family:var(--f-leaf);font-weight:700;fill:var(--li,var(--leaf-ink));text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .node:hover .leaf{filter:brightness(1.06)}
 .node.sel .leaf{stroke:var(--accent);stroke-width:3.2}
 .node.match .leaf{stroke:var(--match);stroke-width:3.2;stroke-dasharray:5 3}
@@ -148,6 +148,15 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 .sizer output{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
 .sizer button{min-width:40px}
 .sizer .reset{margin-inline-start:auto}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sw{width:30px;height:30px;padding:0;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line);position:relative}
+.sw.on{box-shadow:0 0 0 2px var(--ink)}
+.sw.none{background:conic-gradient(var(--leaf) 0 50%,var(--surface-2) 0)}
+.sw.inh::after{content:"";position:absolute;inset:9px;border-radius:50%;background:var(--surface);opacity:.85}
+.swcustom{position:relative;width:30px;height:30px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px var(--line);
+  background:conic-gradient(#E4572E,#F2C230,#2E9E6B,#3D7DD8,#7B5CD6,#D45BA0,#E4572E)}
+.swcustom.on{box-shadow:0 0 0 2px var(--ink)}
+.swcustom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;padding:0;border:0}
 
 #toast{position:fixed;inset-block-end:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);
   background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:14px;z-index:30;
@@ -252,6 +261,14 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
       <output id="sizeOut">100%</output>
       <button id="sizeUp" aria-label="تكبير الورقة">+</button>
       <button class="reset" id="sizeReset">الحجم العادي</button>
+    </div>
+
+    <label>لون الورقة</label>
+    <div class="swatches" id="swatches"></div>
+    <p class="hint" id="colorHint"></p>
+    <div class="group">
+      <button id="colorKids" title="يعطي كل ابن وفروعه لونًا مختلفًا">🎨 لوّن أبناءه بألوان مختلفة</button>
+      <button id="colorClearAll" title="يزيل الألوان الخاصة من هذا الفرد وكل فروعه">إزالة ألوان الفرع</button>
     </div>
 
     <label for="noteIn">ملاحظات</label>
@@ -397,6 +414,7 @@ function normalize(o) {
     const ox = +n.ox, oy = +n.oy;
     if (Number.isFinite(ox) && ox) nodes[id].ox = Math.round(Math.max(-1e5, Math.min(1e5, ox)));
     if (Number.isFinite(oy) && oy) nodes[id].oy = Math.round(Math.max(-1e5, Math.min(1e5, oy)));
+    if (/^#[0-9a-f]{6}$/i.test(n.color)) nodes[id].color = n.color.toLowerCase();
     const sz = +n.size; if (Number.isFinite(sz) && sz !== 1) nodes[id].size = Math.max(SZ_MIN, Math.min(SZ_MAX, sz));
   }
   const seen = new Set(), keep = {};
@@ -418,6 +436,22 @@ const STYLES = {
 };
 const styleOf = s => STYLES[s.style] ? s.style : 'tree';
 const sizeOf = n => Math.max(SZ_MIN, Math.min(SZ_MAX, +n.size || 1));
+const PALETTE = [['#e4572e','أحمر'],['#f28c28','برتقالي'],['#f2c230','ذهبي'],['#8bc34a','أخضر فاتح'],['#2e9e6b','زمردي'],
+  ['#2ba5b5','فيروزي'],['#3d7dd8','أزرق'],['#7b5cd6','بنفسجي'],['#d45ba0','وردي'],['#9c6b43','بني'],['#8a9499','رمادي']];
+const hx = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const mix = (c, t, f) => { const b = hx(t); return '#' + hx(c).map((v, i) => Math.round(v + (b[i] - v) * f).toString(16).padStart(2, '0')).join(''); };
+const lum = c => { const [r, g, b] = hx(c).map(v => v / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const shadeCache = {};
+function shades(c) {
+  return shadeCache[c] ||= { top: mix(c, '#ffffff', .3), bot: c, stroke: mix(c, '#000000', .22), vein: mix(c, '#000000', .45),
+    ink: lum(c) < .42 ? '#ffffff' : '#132310', branch: mix(c, '#000000', .28) };
+}
+// each node's color: its own, or inherited from the nearest colored ancestor
+function colorsOf(s) {
+  const out = {};
+  (function walk(id, inh) { const n = s.nodes[id], c = n.color || inh; out[id] = c || null; n.children.forEach(k => walk(k, c)); })(s.rootId, null);
+  return out;
+}
 const hasTrunk = s => s.up && ['tree', 'compact', 'fan'].includes(styleOf(s));
 function layout(s, o = {}) {
   const st = o.style || styleOf(s), side = st === 'side', polar = st === 'fan' || st === 'radial';
@@ -500,18 +534,24 @@ function render() {
     const { x, y } = pos[state.rootId];
     extra = `<ellipse class="groundline" cx="${x}" cy="${y + 118}" rx="130" ry="9"/><path class="trunk" d="${trunkD(x, y)}"/>`;
   }
+  const col = colorsOf(state), grads = new Set();
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
-    n.children.forEach(c => { edges += `<path class="branch" stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
+    n.children.forEach(c => { const bc = col[c] ? ` style="--bs:${shades(col[c]).branch}"` : '';
+      edges += `<path class="branch"${bc} stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
+    const lc = col[id], sh = lc && shades(lc); if (lc) grads.add(lc);
+    const vars = lc ? ` style="--lf:url(#lg${lc.slice(1)});--ls:${sh.stroke};--lv:${sh.vein};--li:${sh.ink}"` : '';
     const { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
     const isMatch = q && n.name.includes(q);
     const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : '',
       dragIds && dragIds.has(id) ? 'lift' : '', id === dropId ? 'drop' : ''].join(' ');
-    leaves += `<g class="${cls}" data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
+    leaves += `<g class="${cls}"${vars} data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
       <g transform="rotate(${rot})"><path class="leaf" d="${leafD(w, h)}"/><path class="vein" d="${veinD(w, rot)}"/></g>
       <text class="name" font-size="${fs}">${esc(n.name)}</text></g>`;
   }
-  world.innerHTML = extra + edges + leaves;
+  const defs = [...grads].map(c => { const sh = shades(c);
+    return `<linearGradient id="lg${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sh.top}"/><stop offset="1" stop-color="${sh.bot}"/></linearGradient>`; }).join('');
+  world.innerHTML = (defs ? `<defs>${defs}</defs>` : '') + extra + edges + leaves;
   applyView();
   const st = statsOf(state);
   $('#stats').textContent = `${st.count} فردًا · ${st.gens} أجيال`;
@@ -660,6 +700,7 @@ function refreshPanel() {
   $('#moveR').disabled = !p || idx <= 0;
   $('#moveL').disabled = !p || idx === p.children.length - 1;
   $('#resetPos').disabled = ![...subtreeOf(selected)].some(i => state.nodes[i].ox || state.nodes[i].oy);
+  refreshColors(n);
   const sz = sizeOf(n); $('#sizeOut').textContent = Math.round(sz * 100) + '%';
   $('#sizeUp').disabled = sz >= SZ_MAX; $('#sizeDown').disabled = sz <= SZ_MIN; $('#sizeReset').disabled = sz === 1;
   $('#delBranch').disabled = !p;
@@ -702,6 +743,41 @@ function setSize(v) {
 $('#sizeUp').onclick = () => { const c = sizeOf(state.nodes[selected]); setSize(SIZES.find(x => x > c + 1e-6) ?? SZ_MAX); };
 $('#sizeDown').onclick = () => { const c = sizeOf(state.nodes[selected]); setSize([...SIZES].reverse().find(x => x < c - 1e-6) ?? SZ_MIN); };
 $('#sizeReset').onclick = () => setSize(1);
+/* colors: a color applies to the person and every branch below them */
+function setColor(c) {
+  const n = state.nodes[selected]; if (!n) return;
+  snap();
+  subtreeOf(selected).forEach(i => { if (i !== selected) delete state.nodes[i].color; });
+  if (c) n.color = c; else delete n.color;
+  commit();
+}
+$('#swatches').addEventListener('click', e => { const b = e.target.closest('.sw'); if (b) setColor(b.dataset.c || null); });
+$('#swatches').addEventListener('change', e => { if (e.target.id === 'colorIn') setColor(e.target.value.toLowerCase()); });
+$('#colorKids').onclick = () => {
+  const n = state.nodes[selected]; if (!n || !n.children.length) return;
+  const own = colorsOf(state)[selected], pal = PALETTE.map(x => x[0]).filter(c => c !== own);
+  snap();
+  n.children.forEach((k, i) => { subtreeOf(k).forEach(j => delete state.nodes[j].color); state.nodes[k].color = pal[i % pal.length]; });
+  commit(); toast('لُوّن كل ابن وفروعه بلون مختلف — يمكنك التراجع');
+};
+$('#colorClearAll').onclick = () => {
+  snap(); subtreeOf(selected).forEach(i => delete state.nodes[i].color); commit(); toast('أُزيلت ألوان الفرع');
+};
+function refreshColors(n) {
+  const eff = colorsOf(state)[n.id], own = n.color || null;
+  const name = c => (PALETTE.find(x => x[0] === c) || [, 'لون مخصص'])[1];
+  $('#swatches').innerHTML =
+    `<button class="sw none${!own ? ' on' : ''}" data-c="" title="بدون لون خاص (يأخذ لون أبيه)" aria-label="بدون لون خاص" aria-pressed="${!own}"></button>` +
+    PALETTE.map(([c, nm]) => `<button class="sw${own === c ? ' on' : ''}${!own && eff === c ? ' inh' : ''}" data-c="${c}" style="background:${c}" title="${nm}" aria-label="${nm}" aria-pressed="${own === c}"></button>`).join('') +
+    `<span class="swcustom${own && !PALETTE.some(x => x[0] === own) ? ' on' : ''}" title="لون آخر"><input type="color" id="colorIn" value="${own || eff || '#5ea64c'}" aria-label="اختيار لون آخر"></span>`;
+  let from = null;
+  if (!own && eff) { let a = state.nodes[n.parent]; while (a && !a.color) a = state.nodes[a.parent]; from = a; }
+  $('#colorHint').textContent = own ? `لون ${name(own)} — يسري على ${n.name} وكل فروعه.`
+    : from ? `يأخذ اللون تلقائيًا من «${from.name}». اختر لونًا ليصبح له ولفروعه لون خاص.`
+    : 'اختر لونًا فيأخذه هذا الفرد وكل فروعه تلقائيًا.';
+  $('#colorKids').disabled = !n.children.length;
+  $('#colorClearAll').disabled = ![...subtreeOf(n.id)].some(i => state.nodes[i].color);
+}
 $('#resetPos').onclick = () => {
   snap(); subtreeOf(selected).forEach(i => { delete state.nodes[i].ox; delete state.nodes[i].oy; });
   commit(); toast('عاد الفرع إلى مكانه');
@@ -842,18 +918,21 @@ function drawTree(s, o = {}) {
     g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y)));
   }
-  g.strokeStyle = EX.bark; g.lineCap = 'round';
-  ids.forEach(id => s.nodes[id].children.forEach(cid => { g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
+  const col = colorsOf(s); g.lineCap = 'round';
+  ids.forEach(id => s.nodes[id].children.forEach(cid => {
+    g.strokeStyle = col[cid] ? shades(col[cid]).branch : EX.bark;
+    g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
   ids.forEach(id => {
     const a = p[id], n = s.nodes[id], { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
     g.save(); g.translate(a.x, a.y);
     g.save(); g.rotate(rot * Math.PI / 180);
-    const gr = g.createLinearGradient(0, -h * .75, 0, h * .75); gr.addColorStop(0, EX.leaf); gr.addColorStop(1, EX.leaf2);
+    const gr = g.createLinearGradient(0, -h * .75, 0, h * .75); const sh = col[id] && shades(col[id]);
+    gr.addColorStop(0, sh ? sh.top : EX.leaf); gr.addColorStop(1, sh ? sh.bot : EX.leaf2);
     const lp = new Path2D(leafD(w, h));
-    g.fillStyle = gr; g.fill(lp); g.strokeStyle = EX.leaf2; g.lineWidth = 1.2; g.stroke(lp);
-    g.globalAlpha = .35; g.strokeStyle = EX.vein; g.lineWidth = 1.4; g.stroke(new Path2D(veinD(w, rot))); g.globalAlpha = 1;
+    g.fillStyle = gr; g.fill(lp); g.strokeStyle = sh ? sh.stroke : EX.leaf2; g.lineWidth = 1.2; g.stroke(lp);
+    g.globalAlpha = .35; g.strokeStyle = sh ? sh.vein : EX.vein; g.lineWidth = 1.4; g.stroke(new Path2D(veinD(w, rot))); g.globalAlpha = 1;
     g.restore();
-    g.fillStyle = EX.ink; g.font = `700 ${fs}px Amiri, "Traditional Arabic", serif`;
+    g.fillStyle = sh ? sh.ink : EX.ink; g.font = `700 ${fs}px Amiri, "Traditional Arabic", serif`;
     g.fillText(n.name, 0, 1);
     g.restore();
   });
