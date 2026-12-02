@@ -138,6 +138,16 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 .excard b{font-size:16px}
 .excard span{font-size:12.5px;color:var(--muted);line-height:1.45}
 @media (max-width:560px){.exopts{grid-template-columns:1fr}}
+.styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.stcard{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;border-radius:12px;white-space:normal;text-align:start}
+.stcard canvas{width:100%;aspect-ratio:3/2;border-radius:8px;background:#F4F8F1;display:block}
+.stcard b{font-size:15px}
+.stcard span{font-size:12px;color:var(--muted);line-height:1.4}
+.stcard.on{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.sizer{display:flex;align-items:center;gap:8px}
+.sizer output{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.sizer button{min-width:40px}
+.sizer .reset{margin-inline-start:auto}
 
 #toast{position:fixed;inset-block-end:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);
   background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:14px;z-index:30;
@@ -182,7 +192,7 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <input id="search" type="search" placeholder="ابحث عن اسم…" aria-label="بحث">
     <button id="undoBtn" title="تراجع (Ctrl+Z)" disabled>↶ تراجع</button>
     <button id="flipBtn" title="الجذر أسفل أو أعلى">⇅ قلب الاتجاه</button>
-    <button id="autoBtn" title="إلغاء كل التحريك اليدوي وإعادة الترتيب التلقائي">↺ ترتيب تلقائي</button>
+    <button id="styleBtn" title="اختر شكلًا لترتيب الشجرة تلقائيًا">✦ تنسيق تلقائي</button>
     <button id="backupBtn">نسخة نصية</button>
     <button id="exportBtn" class="primary">تصدير صورة / PDF</button>
   </div>
@@ -236,6 +246,14 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     </div>
     <p class="hint">اسحب الورقة لتحريكها مع فروعها، أو أفلتها فوق اسم آخر لتصبح ابنًا له.</p>
 
+    <label>حجم الورقة</label>
+    <div class="sizer">
+      <button id="sizeDown" aria-label="تصغير الورقة">−</button>
+      <output id="sizeOut">100%</output>
+      <button id="sizeUp" aria-label="تكبير الورقة">+</button>
+      <button class="reset" id="sizeReset">الحجم العادي</button>
+    </div>
+
     <label for="noteIn">ملاحظات</label>
     <textarea id="noteIn" rows="3" placeholder="الكنية، سنة الميلاد أو الوفاة، مكان الإقامة…"></textarea>
 
@@ -268,6 +286,18 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
       <option value="fit">بحجم الشجرة (أوضح عند التكبير)</option>
     </select>
     <div class="row"><button id="exClose">إغلاق</button></div>
+  </div>
+</div>
+
+<div class="modal" id="styleModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="stTitle" style="width:min(720px,100%)">
+    <h2 id="stTitle">تنسيق تلقائي</h2>
+    <p>اختر شكلًا وتُرتَّب الشجرة عليه تلقائيًا. اختيار شكل يلغي التحريك اليدوي للأوراق، ويبقى حجمها كما هو، ويمكنك التراجع.</p>
+    <div class="styles" id="styles"></div>
+    <div class="row">
+      <button id="stReset">↺ إلغاء التحريك اليدوي فقط</button>
+      <button id="stClose">إغلاق</button>
+    </div>
   </div>
 </div>
 
@@ -367,27 +397,59 @@ function normalize(o) {
     const ox = +n.ox, oy = +n.oy;
     if (Number.isFinite(ox) && ox) nodes[id].ox = Math.round(Math.max(-1e5, Math.min(1e5, ox)));
     if (Number.isFinite(oy) && oy) nodes[id].oy = Math.round(Math.max(-1e5, Math.min(1e5, oy)));
+    const sz = +n.size; if (Number.isFinite(sz) && sz !== 1) nodes[id].size = Math.max(SZ_MIN, Math.min(SZ_MAX, sz));
   }
   const seen = new Set(), keep = {};
   (function walk(id, p) { if (seen.has(id)) return; seen.add(id); const n = nodes[id]; n.parent = p; keep[id] = n;
     n.children = n.children.filter(c => !seen.has(c)); n.children.forEach(c => walk(c, id)); })(o.rootId, null);
-  return { v: 2, title: String(o.title || 'شجرة العائلة').slice(0, 60), rootId: o.rootId, nodes: keep, up: o.up !== false };
+  const out = { v: 2, title: String(o.title || 'شجرة العائلة').slice(0, 60), rootId: o.rootId, nodes: keep, up: o.up !== false };
+  if (STYLES[o.style] && o.style !== 'tree') out.style = o.style;
+  return out;
 }
 
 /* ---------- geometry (shared by screen and export) ---------- */
-const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY, LH = 36;
-function layout(s) {
-  const p = {}; let cursor = 0;
+const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY, LH = 36, SZ_MIN = 0.6, SZ_MAX = 3;
+const STYLES = {
+  tree:    { name: 'شجرة',    desc: 'الجد في الجذع والأبناء فوقه جيلًا بعد جيل' },
+  compact: { name: 'متراصّة', desc: 'مثل الشجرة بمسافات أقل، للأشجار الكبيرة' },
+  fan:     { name: 'مروحة',   desc: 'الفروع تنفتح كتاج الشجرة في نصف دائرة' },
+  radial:  { name: 'دائرية',  desc: 'الجد في المركز والأجيال حلقات حوله' },
+  side:    { name: 'أفقية',   desc: 'الجد يمينًا والأجيال تمتد إلى اليسار' }
+};
+const styleOf = s => STYLES[s.style] ? s.style : 'tree';
+const sizeOf = n => Math.max(SZ_MIN, Math.min(SZ_MAX, +n.size || 1));
+const hasTrunk = s => s.up && ['tree', 'compact', 'fan'].includes(styleOf(s));
+function layout(s, o = {}) {
+  const st = o.style || styleOf(s), side = st === 'side', polar = st === 'fan' || st === 'radial';
+  const gx = st === 'compact' ? 4 : GX, step = st === 'compact' ? 94 : STEP;
+  const p = {}; let cursor = 0, maxD = 0;
+  const slot = n => side ? NH * Math.max(1, sizeOf(n)) + 14 : NW * Math.max(1, sizeOf(n)) + gx;
   (function walk(id, d) {
-    const n = s.nodes[id];
+    const n = s.nodes[id]; maxD = Math.max(maxD, d);
     n.children.forEach(c => walk(c, d + 1));
-    const x = n.children.length
-      ? (p[n.children[0]].x + p[n.children[n.children.length - 1]].x) / 2
-      : -(cursor++) * (NW + GX);              // RTL: first child on the right
-    p[id] = { x, d, y: (s.up ? -1 : 1) * d * STEP };
+    let t;
+    if (n.children.length) t = (p[n.children[0]].t + p[n.children[n.children.length - 1]].t) / 2;
+    else { const w = slot(n); t = cursor + w / 2; cursor += w; }
+    p[id] = { t, d };
   })(s.rootId, 0);
-  // manual drags: each node's offset moves it and everything below it
-  (function off(id, ax, ay) {
+  const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
+  if (polar) {
+    const span = st === 'fan' ? Math.PI - 0.36 : Math.PI * 2, a0 = st === 'fan' ? -0.18 : -Math.PI / 2;
+    const R = Math.max(st === 'fan' ? 150 : 160, total / (span * Math.max(1, maxD)) * (st === 'radial' ? 1.05 : 1));
+    for (const id in p) {
+      const q = p[id], ang = a0 - (q.t / total) * span;   // RTL: first child on the right
+      q.ang = ang; q.r = q.d * R; q.sy = s.up ? 1 : -1;
+      q.x = q.r * Math.cos(ang); q.y = q.sy * q.r * Math.sin(ang);
+      q.k = 'p';
+    }
+    // root has no angle of its own; branches leave it toward each child
+    p[s.rootId].ang = null;
+  } else if (side) {
+    for (const id in p) { const q = p[id]; q.y = q.t; q.x = sy * q.d * (NW + 56); q.k = 'h'; }
+  } else {
+    for (const id in p) { const q = p[id]; q.x = -q.t; q.y = sy * q.d * step; q.k = 'v'; }
+  }
+  if (!o.noOff) (function off(id, ax, ay) {
     const n = s.nodes[id]; ax += n.ox || 0; ay += n.oy || 0;
     p[id].x += ax; p[id].y += ay; n.children.forEach(c => off(c, ax, ay));
   })(s.rootId, 0, 0);
@@ -396,13 +458,22 @@ function layout(s) {
 function statsOf(s) { const v = Object.values(layout(s)); return { count: v.length, gens: Math.max(...v.map(x => x.d)) + 1 }; }
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
 const leafRot = id => hash(id) % 2 ? -6 : 6;
-function leafSize(name) {
+function leafSize(name, k = 1) {
   const len = [...name].length, fs = len > 12 ? 15 : len > 8 ? 18 : 21;
-  return { fs, w: Math.min(NW, Math.max(98, len * fs * 0.62 + 46)) };
+  return { fs: fs * k, w: Math.min(NW, Math.max(98, len * fs * 0.62 + 46)) * k, h: LH * k };
 }
-const leafD = w => `M${-w/2},0 C${-w/4},${-LH} ${w/4},${-LH} ${w/2},0 C${w/4},${LH} ${-w/4},${LH} ${-w/2},0Z`;
+const leafD = (w, h = LH) => `M${-w/2},0 C${-w/4},${-h} ${w/4},${-h} ${w/2},0 C${w/4},${h} ${-w/4},${h} ${-w/2},0Z`;
 const veinD = (w, rot) => `M${-w/2+8},0 Q0,${rot > 0 ? 3 : -3} ${w/2-6},0`;
-const branchD = (a, b) => { const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`; };
+function branchD(a, b) {
+  if (b.k === 'h') { const mx = (a.x + b.x) / 2; return `M${a.x},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`; }
+  if (b.k === 'p') {
+    // curve that leaves each end along its own radial direction (works with manual offsets too)
+    const rm = (a.r + b.r) / 2, aa = a.ang ?? b.ang, pt = (ang, r) => [r * Math.cos(ang), b.sy * r * Math.sin(ang)];
+    const [a1x, a1y] = pt(aa, a.r), [a2x, a2y] = pt(aa, rm), [b1x, b1y] = pt(b.ang, b.r), [b2x, b2y] = pt(b.ang, rm);
+    return `M${a.x},${a.y} C${a.x + a2x - a1x},${a.y + a2y - a1y} ${b.x + b2x - b1x},${b.y + b2y - b1y} ${b.x},${b.y}`;
+  }
+  const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`;
+}
 const branchW = d => Math.max(2, 9 - d * 0.9);
 const trunkD = (x, y = 0) => `M${x-15},${y+8} C${x-13},${y+58} ${x-18},${y+92} ${x-44},${y+118} L${x+44},${y+118} C${x+18},${y+92} ${x+13},${y+58} ${x+15},${y+8} Z`;
 const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
@@ -425,26 +496,25 @@ function render() {
   pos = layout(state);
   const q = $('#search').value.trim();
   let edges = '', leaves = '', extra = '';
-  if (state.up) {
+  if (hasTrunk(state)) {
     const { x, y } = pos[state.rootId];
     extra = `<ellipse class="groundline" cx="${x}" cy="${y + 118}" rx="130" ry="9"/><path class="trunk" d="${trunkD(x, y)}"/>`;
   }
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
     n.children.forEach(c => { edges += `<path class="branch" stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
-    const { w, fs } = leafSize(n.name), rot = leafRot(id);
+    const { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
     const isMatch = q && n.name.includes(q);
     const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : '',
       dragIds && dragIds.has(id) ? 'lift' : '', id === dropId ? 'drop' : ''].join(' ');
     leaves += `<g class="${cls}" data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
-      <g transform="rotate(${rot})"><path class="leaf" d="${leafD(w)}"/><path class="vein" d="${veinD(w, rot)}"/></g>
+      <g transform="rotate(${rot})"><path class="leaf" d="${leafD(w, h)}"/><path class="vein" d="${veinD(w, rot)}"/></g>
       <text class="name" font-size="${fs}">${esc(n.name)}</text></g>`;
   }
   world.innerHTML = extra + edges + leaves;
   applyView();
   const st = statsOf(state);
   $('#stats').textContent = `${st.count} فردًا · ${st.gens} أجيال`;
-  $('#autoBtn').disabled = !hasOffsets(state);
   if (document.activeElement !== $('#titleIn')) $('#titleIn').value = state.title;
   document.title = state.title;
 }
@@ -483,8 +553,8 @@ function dropTargetAt(pt, excl) {
   let best = null, bd = Infinity;
   for (const id in pos) {
     if (excl.has(id)) continue;
-    const a = pos[id], { w } = leafSize(state.nodes[id].name), dx = Math.abs(pt.x - a.x), dy = Math.abs(pt.y - a.y);
-    if (dx < w / 2 && dy < LH * 0.85 && dx + dy < bd) { bd = dx + dy; best = id; }
+    const n = state.nodes[id], a = pos[id], { w, h } = leafSize(n.name, sizeOf(n)), dx = Math.abs(pt.x - a.x), dy = Math.abs(pt.y - a.y);
+    if (dx < w / 2 && dy < h * 0.85 && dx + dy < bd) { bd = dx + dy; best = id; }
   }
   return best;
 }
@@ -590,6 +660,8 @@ function refreshPanel() {
   $('#moveR').disabled = !p || idx <= 0;
   $('#moveL').disabled = !p || idx === p.children.length - 1;
   $('#resetPos').disabled = ![...subtreeOf(selected)].some(i => state.nodes[i].ox || state.nodes[i].oy);
+  const sz = sizeOf(n); $('#sizeOut').textContent = Math.round(sz * 100) + '%';
+  $('#sizeUp').disabled = sz >= SZ_MAX; $('#sizeDown').disabled = sz <= SZ_MIN; $('#sizeReset').disabled = sz === 1;
   $('#delBranch').disabled = !p;
   $('#delKeep').disabled = !p && n.children.length !== 1;
 }
@@ -621,6 +693,15 @@ function move(dir) {
 }
 $('#moveR').onclick = () => move(-1);
 $('#moveL').onclick = () => move(1);
+const SIZES = [0.6, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function setSize(v) {
+  const n = state.nodes[selected]; if (!n) return;
+  v = Math.max(SZ_MIN, Math.min(SZ_MAX, v)); if (v === sizeOf(n)) return;
+  snap(); if (v === 1) delete n.size; else n.size = v; commit();
+}
+$('#sizeUp').onclick = () => { const c = sizeOf(state.nodes[selected]); setSize(SIZES.find(x => x > c + 1e-6) ?? SZ_MAX); };
+$('#sizeDown').onclick = () => { const c = sizeOf(state.nodes[selected]); setSize([...SIZES].reverse().find(x => x < c - 1e-6) ?? SZ_MIN); };
+$('#sizeReset').onclick = () => setSize(1);
 $('#resetPos').onclick = () => {
   snap(); subtreeOf(selected).forEach(i => { delete state.nodes[i].ox; delete state.nodes[i].oy; });
   commit(); toast('عاد الفرع إلى مكانه');
@@ -677,13 +758,36 @@ $('#titleIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target
 $('#undoBtn').onclick = undo;
 $('#flipBtn').onclick = () => {
   state.up = !state.up;
-  Object.values(state.nodes).forEach(n => { if (n.oy) n.oy = -n.oy; });
+  const k = styleOf(state) === 'side' ? 'ox' : 'oy';
+  Object.values(state.nodes).forEach(n => { if (n[k]) n[k] = -n[k]; });
   save(); render(); fit();
 };
-$('#autoBtn').onclick = () => {
+function clearOffsets() { Object.values(state.nodes).forEach(n => { delete n.ox; delete n.oy; }); }
+async function openStyles() {
+  const box = $('#styles'), cur = styleOf(state);
+  box.innerHTML = Object.entries(STYLES).map(([k, v]) =>
+    `<button class="stcard${k === cur ? ' on' : ''}" data-style="${k}" aria-pressed="${k === cur}"><canvas></canvas><b>${v.name}${k === cur ? ' · الحالي' : ''}</b><span>${v.desc}</span></button>`).join('');
+  $('#stReset').disabled = !hasOffsets(state);
+  $('#styleModal').hidden = false;
+  await fontsReady();
+  box.querySelectorAll('.stcard').forEach(b => {
+    const prev = drawTree({ ...state, style: b.dataset.style }, { fitW: 360, fitH: 240, pad: 14, noOff: true });
+    const c = b.querySelector('canvas'); c.width = 360; c.height = 240;
+    const g = c.getContext('2d'); g.fillStyle = EX.bg; g.fillRect(0, 0, 360, 240);
+    g.drawImage(prev, (360 - prev.width) / 2, (240 - prev.height) / 2);
+  });
+}
+$('#styleBtn').onclick = openStyles;
+$('#stClose').onclick = () => $('#styleModal').hidden = true;
+$('#styles').addEventListener('click', e => {
+  const b = e.target.closest('.stcard'); if (!b) return;
+  snap(); state.style = b.dataset.style; if (state.style === 'tree') delete state.style; clearOffsets();
+  $('#styleModal').hidden = true; commit(); fit();
+  toast(`رُتّبت الشجرة على شكل «${STYLES[b.dataset.style].name}» — يمكنك التراجع`);
+});
+$('#stReset').onclick = () => {
   if (!hasOffsets(state)) return;
-  snap(); Object.values(state.nodes).forEach(n => { delete n.ox; delete n.oy; });
-  commit(); fit(); toast('أُعيد الترتيب التلقائي — يمكنك التراجع');
+  snap(); clearOffsets(); $('#styleModal').hidden = true; commit(); fit(); toast('أُلغي التحريك اليدوي — يمكنك التراجع');
 };
 $('#backBtn').onclick = () => { location.hash = ''; };
 $('#search').addEventListener('input', () => {
@@ -710,12 +814,12 @@ $('#bkImport').onclick = () => {
 /* ---------- export: PNG / PDF / file ---------- */
 const EX = { bg:'#F4F8F1', leaf:'#86C46F', leaf2:'#5EA64C', ink:'#132310', vein:'#3F7F33', bark:'#7A5334', ground:'#CFD9C8', title:'#1D291C', muted:'#5D6B5A' };
 function drawTree(s, o = {}) {
-  const p = layout(s), ids = Object.keys(p), r = p[s.rootId];
+  const p = layout(s, { noOff: o.noOff }), ids = Object.keys(p), r = p[s.rootId];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  ids.forEach(id => { const a = p[id];
-    minX = Math.min(minX, a.x - NW / 2 - 8); maxX = Math.max(maxX, a.x + NW / 2 + 8);
-    minY = Math.min(minY, a.y - NH / 2 - 10); maxY = Math.max(maxY, a.y + NH / 2 + 10); });
-  if (s.up) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
+  ids.forEach(id => { const a = p[id], z = sizeOf(s.nodes[id]);
+    minX = Math.min(minX, a.x - NW * z / 2 - 8); maxX = Math.max(maxX, a.x + NW * z / 2 + 8);
+    minY = Math.min(minY, a.y - NH * z / 2 - 10); maxY = Math.max(maxY, a.y + NH * z / 2 + 10); });
+  if (hasTrunk(s)) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
   const pad = o.pad ?? 48, head = o.title ? 96 : 0;
   const W = Math.max(maxX - minX + pad * 2, o.title ? 520 : 0), H = maxY - minY + pad * 2 + head;
   const k = o.scale === 'auto' ? Math.min(2, Math.sqrt(48e6 / (W * H)), 14000 / W, 14000 / H)
@@ -734,18 +838,18 @@ function drawTree(s, o = {}) {
     g.fillText(`${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56);
   }
   g.translate(pad - minX + (W - (maxX - minX + pad * 2)) / 2, pad + head - minY);
-  if (s.up) {
+  if (hasTrunk(s)) {
     g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y)));
   }
   g.strokeStyle = EX.bark; g.lineCap = 'round';
   ids.forEach(id => s.nodes[id].children.forEach(cid => { g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
   ids.forEach(id => {
-    const a = p[id], n = s.nodes[id], { w, fs } = leafSize(n.name), rot = leafRot(id);
+    const a = p[id], n = s.nodes[id], { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
     g.save(); g.translate(a.x, a.y);
     g.save(); g.rotate(rot * Math.PI / 180);
-    const gr = g.createLinearGradient(0, -27, 0, 27); gr.addColorStop(0, EX.leaf); gr.addColorStop(1, EX.leaf2);
-    const lp = new Path2D(leafD(w));
+    const gr = g.createLinearGradient(0, -h * .75, 0, h * .75); gr.addColorStop(0, EX.leaf); gr.addColorStop(1, EX.leaf2);
+    const lp = new Path2D(leafD(w, h));
     g.fillStyle = gr; g.fill(lp); g.strokeStyle = EX.leaf2; g.lineWidth = 1.2; g.stroke(lp);
     g.globalAlpha = .35; g.strokeStyle = EX.vein; g.lineWidth = 1.4; g.stroke(new Path2D(veinD(w, rot))); g.globalAlpha = 1;
     g.restore();
