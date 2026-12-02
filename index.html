@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>شجرة عائلة بن كراك</title>
+<title>شجرة العائلة</title>
+<meta name="description" content="أنشئ شجرة عائلتك وعدّلها: أضف الأصول والفروع، واحفظ أكثر من شجرة، وصدّرها صورة أو PDF.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Reem+Kufi:wght@500;700&display=swap">
 <style>
-/* Layout: full-screen canvas of leaves on branches; slim toolbar on top; editing panel docked to the right (bottom sheet on phones) */
+/* Layout: two views. Home = grid of saved trees with thumbnails. Editor = full-screen canvas of leaves, slim toolbar, editing panel docked right (bottom sheet on phones) */
 :root{
   --bg:#EDF2EA; --surface:#FFFFFF; --surface-2:#F5F8F3; --ink:#1D291C; --muted:#5D6B5A; --line:#D2DCCD;
   --leaf:#86C46F; --leaf-2:#5EA64C; --leaf-ink:#132310; --vein:#3F7F33; --bark:#7A5334; --ground:#CFD9C8;
@@ -15,6 +16,7 @@
   --f-display:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif;
   --f-body:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
   --f-leaf:"Amiri","Traditional Arabic","Times New Roman",serif;
+  color-scheme:light;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0F1510; --surface:#172018; --surface-2:#1C261D; --ink:#E3ECDF; --muted:#9BA997; --line:#2A362A;
@@ -26,31 +28,59 @@
   --accent:#EBA84D; --match:#E9C04F; --danger:#E06B57; color-scheme:dark }
 
 html{height:100%;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-body{margin:0}
-[hidden]{display:none!important}
 *,*::before,*::after{box-sizing:inherit}
-body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;
+[hidden]{display:none!important}
+body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;
   display:grid;grid-template-rows:auto 1fr;overflow:hidden}
-button,input,textarea{font:inherit;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;
   line-height:1.2;white-space:nowrap;transition:background .15s,border-color .15s}
 button:hover:not(:disabled){border-color:var(--leaf-2);background:var(--surface-2)}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible,input:focus-visible,textarea:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-input,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,textarea,select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
 textarea{resize:vertical}
+.primary{background:var(--leaf-2);border-color:var(--leaf-2);color:#fff;font-weight:600}
+.primary:hover:not(:disabled){background:var(--vein);border-color:var(--vein)}
+.danger-btn{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.solid-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.solid-danger:hover:not(:disabled){background:var(--danger);filter:brightness(1.08)}
 
 .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;
   padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
   background:var(--surface);border-bottom:1px solid var(--line);position:relative;z-index:5}
-.brand{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1 1 260px}
-#titleIn{font-family:var(--f-display);font-weight:700;font-size:22px;border:0;background:transparent;padding:2px 0;
+.brand{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 280px}
+.apptitle{margin:0;font-family:var(--f-display);font-weight:700;font-size:23px;display:flex;align-items:center;gap:8px}
+.apptitle svg{width:26px;height:26px;flex:none}
+#titleIn{font-family:var(--f-display);font-weight:700;font-size:21px;border:0;background:transparent;padding:2px 4px;
   width:auto;min-width:0;flex:0 1 auto;field-sizing:content;max-width:100%}
 #titleIn:hover{background:var(--surface-2)}
 .stats{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #search{width:170px;padding:7px 10px}
+.filebtn{position:relative;overflow:hidden;display:inline-flex}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;padding:0}
 
+/* ---------- home ---------- */
+#home{overflow:auto;min-height:0;padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.home-in{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.home-note{margin:0;color:var(--muted);font-size:13.5px;line-height:1.6;max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+.pcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.thumb{border:0;border-radius:0;padding:10px;background:var(--surface-2);aspect-ratio:4/3;display:grid;place-items:center;width:100%}
+.thumb:hover:not(:disabled){background:color-mix(in srgb,var(--leaf) 12%,var(--surface-2))}
+.thumb canvas{max-width:100%;max-height:100%;border-radius:6px}
+.pbody{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.pbody h3{margin:0;font-family:var(--f-display);font-weight:700;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{margin:0;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.pact{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pact button{padding:5px 10px;font-size:13.5px}
+.newcard{border:2px dashed var(--line);background:transparent;border-radius:14px;min-height:240px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:15px;white-space:normal}
+.newcard b{font-size:34px;line-height:1;color:var(--leaf-2);font-weight:400}
+.newcard:hover:not(:disabled){border-color:var(--leaf-2);color:var(--ink);background:transparent}
+
+/* ---------- editor ---------- */
 #stage{position:relative;overflow:hidden;min-height:0}
 #svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}
 #svg.panning{cursor:grabbing}
@@ -66,8 +96,7 @@ textarea{resize:vertical}
 .node.match .leaf{stroke:var(--match);stroke-width:3.2;stroke-dasharray:5 3}
 .node.dim{opacity:.35}
 
-.zoom{position:absolute;inset-block-end:calc(16px + env(safe-area-inset-bottom,0px));inset-inline-end:max(16px,env(safe-area-inset-left,0px));
-  display:flex;gap:6px;z-index:3}
+.zoom{position:absolute;inset-block-end:16px;inset-inline-end:max(16px,env(safe-area-inset-left,0px));display:flex;gap:6px;z-index:3}
 .zoom button{min-width:38px;box-shadow:0 1px 3px rgb(0 0 0 / .12)}
 .tip{position:absolute;inset-block-start:12px;inset-inline-start:max(16px,env(safe-area-inset-right,0px));margin:0;
   font-size:13px;color:var(--muted);background:color-mix(in srgb,var(--surface) 85%,transparent);padding:6px 10px;border-radius:8px;pointer-events:none}
@@ -84,16 +113,13 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 .lineage small{display:block;font-family:var(--f-body);font-size:12px;color:var(--muted);line-height:1.4}
 .group{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .group .wide{grid-column:1/-1}
-.primary{background:var(--leaf-2);border-color:var(--leaf-2);color:#fff;font-weight:600}
-.primary:hover:not(:disabled){background:var(--vein);border-color:var(--vein)}
 .hint{margin:-4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
 .sep{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
-.danger-btn{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
 .confirm{background:color-mix(in srgb,var(--danger) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line));
   border-radius:10px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13.5px}
 .confirm p{margin:0;flex:1 1 100%;line-height:1.5}
-.solid-danger{background:var(--danger);border-color:var(--danger);color:#fff}
 
+/* ---------- modals ---------- */
 .modal{position:fixed;inset:0;background:rgb(0 0 0 / .4);display:grid;place-items:center;z-index:20;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .card{background:var(--surface);border-radius:14px;padding:20px;width:min(560px,100%);display:flex;flex-direction:column;gap:12px;
@@ -102,8 +128,11 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 .card p{margin:0;color:var(--muted);line-height:1.6}
 .card textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr;text-align:left;height:200px}
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
-.filebtn{position:relative;overflow:hidden;display:inline-flex}
-.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.exopts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.excard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;text-align:start;white-space:normal;border-radius:12px}
+.excard b{font-size:16px}
+.excard span{font-size:12.5px;color:var(--muted);line-height:1.45}
+@media (max-width:560px){.exopts{grid-template-columns:1fr}}
 
 #toast{position:fixed;inset-block-end:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);
   background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:14px;z-index:30;
@@ -112,20 +141,35 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 
 @media (max-width:720px){
   .bar{padding-block:8px}
-  #titleIn{font-size:19px}
+  #titleIn{font-size:18px}
   .tools button{padding:6px 9px;font-size:13.5px}
   #search{width:100%;flex:1 1 100%;order:-1}
   .tools{flex:1 1 100%}
-  #panel{inset-block:auto 0;inset-inline:0;width:auto;max-width:none;max-height:62%;border-radius:16px 16px 0 0;
-    padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  #panel{inset-block:auto 0;inset-inline:0;width:auto;max-width:none;max-height:62%;border-radius:16px 16px 0 0}
   .tip{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header class="bar">
+
+<header class="bar" id="homeBar">
   <div class="brand">
+    <h1 class="apptitle">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30V17" stroke="var(--bark)" stroke-width="3" stroke-linecap="round"/><path d="M6 14C6 7 11 3 16 3s10 4 10 11c0 3-3 5-10 5S6 17 6 14z" fill="var(--leaf-2)"/></svg>
+      شجرة العائلة
+    </h1>
+    <span class="stats" id="homeStats"></span>
+  </div>
+  <div class="tools">
+    <button class="primary" id="newProjBtn">＋ شجرة جديدة</button>
+    <span class="filebtn"><button tabindex="-1">فتح ملف شجرة…</button><input type="file" id="importFile" accept=".json,application/json,text/plain" aria-label="فتح ملف شجرة"></span>
+  </div>
+</header>
+
+<header class="bar" id="edBar" hidden>
+  <div class="brand">
+    <button id="backBtn" title="العودة إلى كل الأشجار">→ أشجاري</button>
     <input id="titleIn" aria-label="اسم الشجرة" maxlength="60">
     <span class="stats" id="stats"></span>
   </div>
@@ -133,12 +177,19 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <input id="search" type="search" placeholder="ابحث عن اسم…" aria-label="بحث">
     <button id="undoBtn" title="تراجع (Ctrl+Z)" disabled>↶ تراجع</button>
     <button id="flipBtn" title="الجذر أسفل أو أعلى">⇅ قلب الاتجاه</button>
-    <button id="backupBtn">نسخة احتياطية</button>
-    <button id="newBtn">شجرة جديدة</button>
+    <button id="backupBtn">نسخة نصية</button>
+    <button id="exportBtn" class="primary">تصدير صورة / PDF</button>
   </div>
 </header>
 
-<main id="stage">
+<section id="home" aria-label="أشجاري">
+  <div class="home-in">
+    <div class="grid" id="grid"></div>
+    <p class="home-note">كل شجرة تُحفظ تلقائيًا في هذا المتصفح على هذا الجهاز. لنقل شجرة إلى جهاز آخر أو الاحتفاظ بنسخة آمنة، اضغط «تنزيل» على بطاقتها ثم افتح الملف هناك من «فتح ملف شجرة».</p>
+  </div>
+</section>
+
+<main id="stage" hidden>
   <svg id="svg" aria-label="شجرة العائلة">
     <defs>
       <linearGradient id="leafGrad" x1="0" y1="0" x2="0" y2="1">
@@ -192,29 +243,59 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
   </aside>
 </main>
 
+<div class="modal" id="exportModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="exTitle">
+    <h2 id="exTitle">تصدير الشجرة</h2>
+    <p>يُحفظ الملف بخلفية فاتحة، واسم الشجرة مكتوب في أعلاه.</p>
+    <div class="exopts">
+      <button class="excard" id="exPng"><b>صورة PNG</b><span>للمشاركة في واتساب ووسائل التواصل</span></button>
+      <button class="excard" id="exPdf"><b>ملف PDF</b><span>للطباعة أو الإرسال</span></button>
+      <button class="excard" id="exJson"><b>ملف الشجرة</b><span>نسخة تُفتح هنا لاحقًا لمواصلة التعديل</span></button>
+    </div>
+    <label for="pdfSize">مقاس صفحة PDF</label>
+    <select id="pdfSize">
+      <option value="a4">A4</option>
+      <option value="a3">A3</option>
+      <option value="fit">بحجم الشجرة (أوضح عند التكبير)</option>
+    </select>
+    <div class="row"><button id="exClose">إغلاق</button></div>
+  </div>
+</div>
+
 <div class="modal" id="backupModal" hidden>
   <div class="card" role="dialog" aria-labelledby="bkTitle">
-    <h2 id="bkTitle">نسخة احتياطية</h2>
-    <p>الشجرة تُحفظ تلقائيًا في هذا المتصفح فقط. انسخ النص التالي واحفظه في مكان آمن، أو الصق نسخة سابقة ثم اضغط «استيراد».</p>
+    <h2 id="bkTitle">نسخة نصية</h2>
+    <p>انسخ النص وأرسله أو احفظه. ولاسترجاع نسخة سابقة، الصقها هنا واضغط «استبدال الشجرة الحالية».</p>
     <textarea id="bkText" aria-label="بيانات الشجرة" spellcheck="false"></textarea>
     <div class="row">
       <button class="primary" id="bkCopy">نسخ</button>
-      <button id="bkImport">استيراد من النص</button>
-      <span class="filebtn"><button tabindex="-1">فتح ملف…</button><input type="file" id="bkFile" accept=".json,application/json,text/plain" aria-label="فتح ملف"></span>
+      <button id="bkImport">استبدال الشجرة الحالية</button>
       <button id="bkClose">إغلاق</button>
     </div>
   </div>
 </div>
 
-<div class="modal" id="newModal" hidden>
-  <div class="card" role="dialog" aria-labelledby="nwTitle">
-    <h2 id="nwTitle">بدء شجرة جديدة</h2>
-    <p>ستُستبدل الشجرة الحالية بشجرة فيها جدّ واحد. يمكنك التراجع بعدها مباشرةً، لكن يُفضّل أخذ نسخة احتياطية أولًا.</p>
-    <label for="newRoot">اسم الجد الأعلى</label>
-    <input id="newRoot" placeholder="مثال: بن كراك">
+<div class="modal" id="npModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="npTitle">
+    <h2 id="npTitle">شجرة جديدة</h2>
+    <label for="npRoot">اسم الجد الأعلى</label>
+    <input id="npRoot" placeholder="مثال: بن كراك" maxlength="40">
+    <label for="npName">اسم الشجرة (اختياري)</label>
+    <input id="npName" placeholder="مثال: شجرة عائلة بن كراك" maxlength="60">
     <div class="row">
-      <button class="solid-danger" id="nwYes">ابدأ شجرة جديدة</button>
-      <button id="nwNo">إلغاء</button>
+      <button class="primary" id="npYes">إنشاء</button>
+      <button id="npNo">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="askModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="askTitle">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="row">
+      <button class="solid-danger" id="askYes"></button>
+      <button id="askNo">إلغاء</button>
     </div>
   </div>
 </div>
@@ -223,15 +304,37 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 
 <script>
 (() => {
-const KEY = 'family-tree-bnkrak-v1';
 const $ = s => document.querySelector(s);
 const svg = $('#svg'), world = $('#world'), panel = $('#panel');
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+/* ---------- storage (localStorage with in-memory fallback) ---------- */
+const mem = new Map();
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} return mem.has(k) ? mem.get(k) : null; },
+  set(k, v) { mem.set(k, v); try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { mem.delete(k); try { localStorage.removeItem(k); } catch {} }
+};
+const IDX = 'ft-index-v2', PK = id => 'ft-p-' + id, LEGACY = 'family-tree-bnkrak-v1';
+let index = [], warned = false;
+function loadIndex() { try { index = JSON.parse(store.get(IDX)) || []; } catch { index = []; } }
+function saveIndex() { store.set(IDX, JSON.stringify(index)); }
+function readProj(id) { try { return normalize(JSON.parse(store.get(PK(id)))); } catch { return null; } }
+function writeProj(id, s) {
+  const ok = store.set(PK(id), JSON.stringify(s));
+  const st = statsOf(s);
+  let e = index.find(x => x.id === id);
+  if (!e) { e = { id }; index.push(e); }
+  Object.assign(e, { title: s.title, count: st.count, gens: st.gens, updated: Date.now() });
+  saveIndex();
+  if (!ok && !warned) { warned = true; toast('المتصفح لا يسمح بالحفظ الدائم هنا — نزّل ملف الشجرة قبل الإغلاق'); }
+}
+const createProject = s => { const id = uid(); writeProj(id, s); return id; };
+function deleteProject(id) { store.del(PK(id)); index = index.filter(x => x.id !== id); saveIndex(); }
+
 /* ---------- data ---------- */
 function seed() {
-  // من الورقة المكتوبة بخط اليد: من الجد الأعلى إلى أصغر الأحفاد
   const chain = ['بن كراك','علي','سالم','أحمد','عبد الله','محمد','عاشور','محمد','الزبيري','عاشور','علي','عمر','محمد'];
   const nodes = {}; let prev = null, rootId = null;
   chain.forEach(name => {
@@ -240,7 +343,11 @@ function seed() {
     if (prev) nodes[prev].children.push(id); else rootId = id;
     prev = id;
   });
-  return { v: 1, title: 'شجرة عائلة بن كراك', rootId, nodes, up: true };
+  return { v: 2, title: 'شجرة عائلة بن كراك', rootId, nodes, up: true };
+}
+function blankTree(root, title) {
+  const id = uid(), name = root || 'الجد الأعلى';
+  return { v: 2, title: title || 'شجرة عائلة ' + name, rootId: id, nodes: { [id]: { id, name, note: '', parent: null, children: [] } }, up: true };
 }
 function normalize(o) {
   if (!o || typeof o !== 'object' || !o.nodes || !o.rootId || !o.nodes[o.rootId]) throw new Error('bad');
@@ -249,17 +356,41 @@ function normalize(o) {
     nodes[id] = { id, name: String(n.name ?? '').slice(0, 40) || 'بدون اسم', note: String(n.note ?? ''),
       parent: null, children: Array.isArray(n.children) ? n.children.filter(c => o.nodes[c]) : [] };
   }
-  // rebuild parent links from the root, dropping anything unreachable
   const seen = new Set(), keep = {};
   (function walk(id, p) { if (seen.has(id)) return; seen.add(id); const n = nodes[id]; n.parent = p; keep[id] = n;
     n.children = n.children.filter(c => !seen.has(c)); n.children.forEach(c => walk(c, id)); })(o.rootId, null);
-  return { v: 1, title: String(o.title || 'شجرة العائلة'), rootId: o.rootId, nodes: keep, up: o.up !== false };
+  return { v: 2, title: String(o.title || 'شجرة العائلة').slice(0, 60), rootId: o.rootId, nodes: keep, up: o.up !== false };
 }
-function load() { try { const r = localStorage.getItem(KEY); return r ? normalize(JSON.parse(r)) : null; } catch { return null; } }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
 
-let state = load() || seed();
-let selected = null;
+/* ---------- geometry (shared by screen and export) ---------- */
+const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY, LH = 36;
+function layout(s) {
+  const p = {}; let cursor = 0;
+  (function walk(id, d) {
+    const n = s.nodes[id];
+    n.children.forEach(c => walk(c, d + 1));
+    const x = n.children.length
+      ? (p[n.children[0]].x + p[n.children[n.children.length - 1]].x) / 2
+      : -(cursor++) * (NW + GX);              // RTL: first child on the right
+    p[id] = { x, d, y: (s.up ? -1 : 1) * d * STEP };
+  })(s.rootId, 0);
+  return p;
+}
+function statsOf(s) { const v = Object.values(layout(s)); return { count: v.length, gens: Math.max(...v.map(x => x.d)) + 1 }; }
+function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
+const leafRot = id => hash(id) % 2 ? -6 : 6;
+function leafSize(name) {
+  const len = [...name].length, fs = len > 12 ? 15 : len > 8 ? 18 : 21;
+  return { fs, w: Math.min(NW, Math.max(98, len * fs * 0.62 + 46)) };
+}
+const leafD = w => `M${-w/2},0 C${-w/4},${-LH} ${w/4},${-LH} ${w/2},0 C${w/4},${LH} ${-w/4},${LH} ${-w/2},0Z`;
+const veinD = (w, rot) => `M${-w/2+8},0 Q0,${rot > 0 ? 3 : -3} ${w/2-6},0`;
+const branchD = (a, b) => { const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`; };
+const branchW = d => Math.max(2, 9 - d * 0.9);
+const trunkD = x => `M${x-15},8 C${x-13},58 ${x-18},92 ${x-44},118 L${x+44},118 C${x+18},92 ${x+13},58 ${x+15},8 Z`;
+
+/* ---------- editor state ---------- */
+let state = null, curId = null, selected = null, pos = {};
 const hist = [];
 function snap() { hist.push(JSON.stringify(state)); if (hist.length > 100) hist.shift(); $('#undoBtn').disabled = false; }
 function undo() {
@@ -269,60 +400,33 @@ function undo() {
   $('#undoBtn').disabled = !hist.length;
   commit(); toast('تم التراجع');
 }
+function save() { if (curId) writeProj(curId, state); }
 function commit() { save(); render(); refreshPanel(); }
 
-/* ---------- layout & render ---------- */
-const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY;
-let pos = {};
-function layout() {
-  pos = {}; let cursor = 0;
-  (function walk(id, d) {
-    const n = state.nodes[id];
-    n.children.forEach(c => walk(c, d + 1));
-    const x = n.children.length
-      ? (pos[n.children[0]].x + pos[n.children[n.children.length - 1]].x) / 2
-      : -(cursor++) * (NW + GX);          // RTL: first child sits on the right
-    pos[id] = { x, d, y: (state.up ? -1 : 1) * d * STEP };
-  })(state.rootId, 0);
-}
-function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
-function leafSize(name) {
-  const len = [...name].length;
-  const fs = len > 12 ? 15 : len > 8 ? 18 : 21;
-  const w = Math.min(NW, Math.max(98, len * fs * 0.62 + 46));
-  return { w, fs };
-}
 function render() {
-  layout();
+  pos = layout(state);
   const q = $('#search').value.trim();
   let edges = '', leaves = '', extra = '';
-  const root = pos[state.rootId];
   if (state.up) {
-    const x = root.x;
-    extra = `<ellipse class="groundline" cx="${x}" cy="118" rx="130" ry="9"/>
-      <path class="trunk" d="M${x-15},8 C${x-13},58 ${x-18},92 ${x-44},118 L${x+44},118 C${x+18},92 ${x+13},58 ${x+15},8 Z"/>`;
+    const x = pos[state.rootId].x;
+    extra = `<ellipse class="groundline" cx="${x}" cy="118" rx="130" ry="9"/><path class="trunk" d="${trunkD(x)}"/>`;
   }
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
-    n.children.forEach(c => {
-      const b = pos[c], my = (a.y + b.y) / 2, w = Math.max(2, 9 - a.d * 0.9).toFixed(1);
-      edges += `<path class="branch" stroke-width="${w}" d="M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}"/>`;
-    });
-    const { w, fs } = leafSize(n.name), h = 36, rot = hash(id) % 2 ? -6 : 6;
+    n.children.forEach(c => { edges += `<path class="branch" stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
+    const { w, fs } = leafSize(n.name), rot = leafRot(id);
     const isMatch = q && n.name.includes(q);
     const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : ''].join(' ');
     leaves += `<g class="${cls}" data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
-      <g transform="rotate(${rot})">
-        <path class="leaf" d="M${-w/2},0 C${-w/4},${-h} ${w/4},${-h} ${w/2},0 C${w/4},${h} ${-w/4},${h} ${-w/2},0Z"/>
-        <path class="vein" d="M${-w/2+8},0 Q0,${rot > 0 ? 3 : -3} ${w/2-6},0"/>
-      </g>
+      <g transform="rotate(${rot})"><path class="leaf" d="${leafD(w)}"/><path class="vein" d="${veinD(w, rot)}"/></g>
       <text class="name" font-size="${fs}">${esc(n.name)}</text></g>`;
   }
   world.innerHTML = extra + edges + leaves;
   applyView();
-  const gens = Math.max(...Object.values(pos).map(p => p.d)) + 1;
-  $('#stats').textContent = `${Object.keys(pos).length} فردًا · ${gens} أجيال`;
+  const st = statsOf(state);
+  $('#stats').textContent = `${st.count} فردًا · ${st.gens} أجيال`;
   if (document.activeElement !== $('#titleIn')) $('#titleIn').value = state.title;
+  document.title = state.title;
 }
 
 /* ---------- view (pan / zoom) ---------- */
@@ -331,11 +435,10 @@ function applyView() { world.setAttribute('transform', `translate(${view.x},${vi
 function freeArea() {
   const r = svg.getBoundingClientRect();
   const wide = innerWidth > 720 && !panel.hidden;
-  const side = wide ? panel.offsetWidth + 24 : 0;
-  const bottom = !wide && !panel.hidden ? panel.offsetHeight : 0;
-  return { r, w: r.width - side, h: r.height - bottom };
+  return { w: r.width - (wide ? panel.offsetWidth + 24 : 0), h: r.height - (!wide && !panel.hidden ? panel.offsetHeight : 0) };
 }
 function fit() {
+  if ($('#stage').hidden) return;
   const b = world.getBBox(), { w, h } = freeArea(), pad = 40;
   if (!b.width) return;
   view.k = Math.max(0.15, Math.min(1.25, (w - pad * 2) / b.width, (h - pad * 2) / b.height));
@@ -369,7 +472,7 @@ svg.addEventListener('pointermove', e => {
 });
 svg.addEventListener('pointerup', () => {
   if (!drag) return;
-  if (!drag.moved) drag.node ? select(drag.node) : select(null);
+  if (!drag.moved) select(drag.node || null);
   drag = null; svg.classList.remove('panning');
 });
 svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove('panning'); });
@@ -390,9 +493,7 @@ $('#fitBtn').onclick = fit;
 /* ---------- selection & panel ---------- */
 function select(id) {
   const wasHidden = panel.hidden;
-  selected = id;
-  panel.hidden = !id;
-  hideConfirm();
+  selected = id; panel.hidden = !id; hideConfirm();
   render(); refreshPanel();
   if (id && wasHidden) requestAnimationFrame(() => ensureVisible(id));
 }
@@ -404,8 +505,7 @@ function lineageOf(id) {
 function refreshPanel() {
   if (!selected || !state.nodes[selected]) { panel.hidden = true; selected = null; return; }
   const n = state.nodes[selected], p = state.nodes[n.parent];
-  const d = pos[selected] ? pos[selected].d : 0;
-  $('#genLbl').textContent = `الجيل ${d + 1} · الأبناء: ${n.children.length}`;
+  $('#genLbl').textContent = `الجيل ${(pos[selected]?.d ?? 0) + 1} · الأبناء: ${n.children.length}`;
   if (document.activeElement !== $('#nameIn')) $('#nameIn').value = n.name;
   if (document.activeElement !== $('#noteIn')) $('#noteIn').value = n.note;
   $('#lineage').innerHTML = `<small>النسب</small>${esc(lineageOf(selected))}`;
@@ -462,13 +562,11 @@ $('#noteIn').addEventListener('focus', () => noteSnap = true);
 $('#noteIn').addEventListener('input', e => { if (!selected) return; if (noteSnap) { snap(); noteSnap = false; } state.nodes[selected].note = e.target.value; save(); });
 $('#closePanel').onclick = () => select(null);
 
-/* delete with in-page confirmation */
 let pendingDel = null;
 function count(id) { return 1 + state.nodes[id].children.reduce((s, c) => s + count(c), 0); }
 function hideConfirm() { pendingDel = null; $('#confirmBox').hidden = true; }
 $('#delKeep').onclick = () => {
-  const n = state.nodes[selected];
-  pendingDel = 'keep';
+  const n = state.nodes[selected]; pendingDel = 'keep';
   $('#confirmText').textContent = n.parent
     ? `سيُحذف «${n.name}» وينتقل أبناؤه (${n.children.length}) إلى أبيه مباشرة.`
     : `سيُحذف الجد «${n.name}» ويصبح ابنه «${state.nodes[n.children[0]].name}» هو الجذر.`;
@@ -485,12 +583,8 @@ $('#confirmYes').onclick = () => {
   snap();
   const p = state.nodes[n.parent];
   if (pendingDel === 'keep') {
-    if (p) {
-      p.children.splice(p.children.indexOf(n.id), 1, ...n.children);
-      n.children.forEach(c => state.nodes[c].parent = p.id);
-    } else {
-      const c = n.children[0]; state.nodes[c].parent = null; state.rootId = c;
-    }
+    if (p) { p.children.splice(p.children.indexOf(n.id), 1, ...n.children); n.children.forEach(c => state.nodes[c].parent = p.id); }
+    else { const c = n.children[0]; state.nodes[c].parent = null; state.rootId = c; }
     delete state.nodes[n.id];
   } else {
     p.children.splice(p.children.indexOf(n.id), 1);
@@ -499,28 +593,19 @@ $('#confirmYes').onclick = () => {
   hideConfirm(); selected = p ? p.id : state.rootId; commit(); toast('تم الحذف — يمكنك التراجع');
 };
 
-/* ---------- toolbar ---------- */
-$('#titleIn').addEventListener('input', e => { state.title = e.target.value; save(); });
+/* ---------- editor toolbar ---------- */
+$('#titleIn').addEventListener('input', e => { state.title = e.target.value.trim() || 'شجرة العائلة'; save(); document.title = state.title; });
 $('#titleIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#undoBtn').onclick = undo;
 $('#flipBtn').onclick = () => { state.up = !state.up; save(); render(); fit(); };
+$('#backBtn').onclick = () => { location.hash = ''; };
 $('#search').addEventListener('input', () => {
   render();
   const q = $('#search').value.trim(); if (!q) return;
   const hit = Object.values(state.nodes).find(n => n.name.includes(q));
   if (hit) ensureVisible(hit.id);
 });
-document.addEventListener('keydown', e => {
-  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); }
-  if (e.key === 'Escape') {
-    if (!$('#backupModal').hidden) $('#backupModal').hidden = true;
-    else if (!$('#newModal').hidden) $('#newModal').hidden = true;
-    else if (selected) select(null);
-  }
-});
 
-/* backup */
 $('#backupBtn').onclick = () => { $('#bkText').value = JSON.stringify(state, null, 1); $('#backupModal').hidden = false; };
 $('#bkClose').onclick = () => $('#backupModal').hidden = true;
 $('#bkCopy').onclick = () => {
@@ -528,39 +613,228 @@ $('#bkCopy').onclick = () => {
   const fallback = () => { t.focus(); t.select(); toast('النص محدد — انسخه يدويًا'); };
   try { navigator.clipboard.writeText(t.value).then(() => toast('نُسخت البيانات'), fallback); } catch { fallback(); }
 };
-function importText(txt) {
+$('#bkImport').onclick = () => {
   try {
-    const s = normalize(JSON.parse(txt)); snap(); state = s; selected = null; panel.hidden = true;
-    commit(); fit(); $('#backupModal').hidden = true; toast(`استُوردت ${Object.keys(state.nodes).length} أفراد`);
-  } catch { toast('تعذّر الاستيراد: النص ليس نسخة صالحة من هذه الشجرة'); }
+    const s = normalize(JSON.parse($('#bkText').value)); snap(); state = s; selected = null; panel.hidden = true;
+    commit(); fit(); $('#backupModal').hidden = true; toast(`استُبدلت الشجرة (${Object.keys(state.nodes).length} أفراد)`);
+  } catch { toast('النص ليس نسخة صالحة من شجرة'); }
+};
+
+/* ---------- export: PNG / PDF / file ---------- */
+const EX = { bg:'#F4F8F1', leaf:'#86C46F', leaf2:'#5EA64C', ink:'#132310', vein:'#3F7F33', bark:'#7A5334', ground:'#CFD9C8', title:'#1D291C', muted:'#5D6B5A' };
+function drawTree(s, o = {}) {
+  const p = layout(s), ids = Object.keys(p), r = p[s.rootId];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  ids.forEach(id => { const a = p[id];
+    minX = Math.min(minX, a.x - NW / 2 - 8); maxX = Math.max(maxX, a.x + NW / 2 + 8);
+    minY = Math.min(minY, a.y - NH / 2 - 10); maxY = Math.max(maxY, a.y + NH / 2 + 10); });
+  if (s.up) { maxY = Math.max(maxY, 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
+  const pad = o.pad ?? 48, head = o.title ? 96 : 0;
+  const W = Math.max(maxX - minX + pad * 2, o.title ? 520 : 0), H = maxY - minY + pad * 2 + head;
+  const k = o.scale === 'auto' ? Math.min(2, Math.sqrt(48e6 / (W * H)), 14000 / W, 14000 / H)
+          : o.scale ?? Math.min(o.fitW / W, o.fitH / H, 1);
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(W * k); c.height = Math.ceil(H * k); c.natural = { W, H };
+  const g = c.getContext('2d');
+  g.scale(k, k);
+  g.fillStyle = EX.bg; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl';
+  if (o.title) {
+    const st = statsOf(s);
+    g.fillStyle = EX.title; g.font = '700 32px "Reem Kufi", "IBM Plex Sans Arabic", sans-serif';
+    g.fillText(s.title, W / 2, pad + 18);
+    g.fillStyle = EX.muted; g.font = '400 16px "IBM Plex Sans Arabic", sans-serif';
+    g.fillText(`${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56);
+  }
+  g.translate(pad - minX + (W - (maxX - minX + pad * 2)) / 2, pad + head - minY);
+  if (s.up) {
+    g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x)));
+  }
+  g.strokeStyle = EX.bark; g.lineCap = 'round';
+  ids.forEach(id => s.nodes[id].children.forEach(cid => { g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
+  ids.forEach(id => {
+    const a = p[id], n = s.nodes[id], { w, fs } = leafSize(n.name), rot = leafRot(id);
+    g.save(); g.translate(a.x, a.y);
+    g.save(); g.rotate(rot * Math.PI / 180);
+    const gr = g.createLinearGradient(0, -27, 0, 27); gr.addColorStop(0, EX.leaf); gr.addColorStop(1, EX.leaf2);
+    const lp = new Path2D(leafD(w));
+    g.fillStyle = gr; g.fill(lp); g.strokeStyle = EX.leaf2; g.lineWidth = 1.2; g.stroke(lp);
+    g.globalAlpha = .35; g.strokeStyle = EX.vein; g.lineWidth = 1.4; g.stroke(new Path2D(veinD(w, rot))); g.globalAlpha = 1;
+    g.restore();
+    g.fillStyle = EX.ink; g.font = `700 ${fs}px Amiri, "Traditional Arabic", serif`;
+    g.fillText(n.name, 0, 1);
+    g.restore();
+  });
+  return c;
 }
-$('#bkImport').onclick = () => importText($('#bkText').value);
-$('#bkFile').onchange = e => {
+async function fontsReady() {
+  if (!document.fonts) return;
+  try { await Promise.all([
+    document.fonts.load('700 21px Amiri', 'محمد بن علي'),
+    document.fonts.load('700 32px "Reem Kufi"', 'شجرة عائلة'),
+    document.fonts.load('400 16px "IBM Plex Sans Arabic"', 'فردًا أجيال 0123')]); } catch {}
+}
+const fname = t => (t || 'شجرة').replace(/[\\/:*?"<>|]+/g, '').trim() || 'شجرة';
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
+function loadJsPDF() {
+  if (window.jspdf) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
+  });
+}
+const downloadTreeFile = s => download(new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' }), fname(s.title) + '.json');
+
+$('#exportBtn').onclick = () => $('#exportModal').hidden = false;
+$('#exClose').onclick = () => $('#exportModal').hidden = true;
+$('#exPng').onclick = async () => {
+  toast('جارٍ تجهيز الصورة…'); await fontsReady();
+  const c = drawTree(state, { title: true, scale: 'auto' });
+  c.toBlob(b => { if (!b) return toast('الشجرة أكبر من أن تُحفظ صورة واحدة'); download(b, fname(state.title) + '.png'); toast('حُفظت الصورة'); }, 'image/png');
+};
+$('#exPdf').onclick = async () => {
+  toast('جارٍ تجهيز ملف PDF…');
+  try { await loadJsPDF(); } catch { return toast('تعذّر تحميل أداة PDF — تحقّق من الاتصال بالإنترنت'); }
+  await fontsReady();
+  const c = drawTree(state, { title: true, scale: 'auto' });
+  const img = c.toDataURL('image/jpeg', 0.94), size = $('#pdfSize').value, { jsPDF } = window.jspdf;
+  let doc;
+  if (size === 'fit') {
+    const pw = c.natural.W * 0.75, ph = c.natural.H * 0.75;
+    doc = new jsPDF({ unit: 'pt', format: [pw, ph], orientation: pw > ph ? 'l' : 'p' });
+    doc.addImage(img, 'JPEG', 0, 0, pw, ph);
+  } else {
+    doc = new jsPDF({ unit: 'pt', format: size, orientation: c.width > c.height ? 'l' : 'p' });
+    const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight(), m = 28;
+    const f = Math.min((pw - m * 2) / c.width, (ph - m * 2) / c.height), iw = c.width * f, ih = c.height * f;
+    doc.setFillColor(EX.bg); doc.rect(0, 0, pw, ph, 'F');
+    doc.addImage(img, 'JPEG', (pw - iw) / 2, (ph - ih) / 2, iw, ih);
+  }
+  doc.save(fname(state.title) + '.pdf'); toast('حُفظ ملف PDF');
+};
+$('#exJson').onclick = () => { downloadTreeFile(state); toast('حُفظ ملف الشجرة'); };
+
+/* ---------- home (projects) ---------- */
+function ask(title, text, yes) {
+  return new Promise(res => {
+    const m = $('#askModal');
+    $('#askTitle').textContent = title; $('#askText').textContent = text; $('#askYes').textContent = yes;
+    m.hidden = false;
+    $('#askYes').onclick = () => { m.hidden = true; res(true); };
+    $('#askNo').onclick = () => { m.hidden = true; res(false); };
+  });
+}
+const fmtDate = t => { try { return new Date(t).toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } };
+async function renderHome() {
+  index.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  $('#homeStats').textContent = index.length ? `${index.length} ${index.length === 1 ? 'شجرة' : index.length === 2 ? 'شجرتان' : 'أشجار'}` : '';
+  $('#grid').innerHTML = `<button class="newcard" data-act="new"><b>＋</b>شجرة جديدة</button>` + index.map(e => `
+    <article class="pcard" data-id="${e.id}">
+      <button class="thumb" data-act="open" aria-label="فتح ${esc(e.title)}"></button>
+      <div class="pbody">
+        <h3 title="${esc(e.title)}">${esc(e.title)}</h3>
+        <p class="meta">${e.count} فردًا · ${e.gens} أجيال · ${fmtDate(e.updated)}</p>
+        <div class="pact">
+          <button class="primary" data-act="open">فتح</button>
+          <button data-act="dup">نسخة مكررة</button>
+          <button data-act="dl">تنزيل</button>
+          <button class="danger-btn" data-act="del">حذف</button>
+        </div>
+      </div>
+    </article>`).join('');
+  await fontsReady();
+  document.querySelectorAll('.pcard').forEach(card => {
+    const s = readProj(card.dataset.id), slot = card.querySelector('.thumb');
+    if (!s || !slot) return;
+    const c = drawTree(s, { fitW: 520, fitH: 390, pad: 24 });
+    slot.replaceChildren(c);
+  });
+}
+$('#grid').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, id = b.closest('.pcard')?.dataset.id;
+  if (act === 'new') return openNew();
+  if (act === 'open') { location.hash = id; return; }
+  const s = readProj(id); if (!s) return toast('تعذّر قراءة هذه الشجرة');
+  if (act === 'dup') { s.title = s.title + ' (نسخة)'; createProject(s); renderHome(); toast('أُنشئت نسخة مكررة'); }
+  if (act === 'dl') { downloadTreeFile(s); toast('حُفظ ملف الشجرة'); }
+  if (act === 'del') {
+    if (await ask('حذف الشجرة', `ستُحذف «${s.title}» نهائيًا من هذا المتصفح (${Object.keys(s.nodes).length} فردًا). لا يمكن التراجع، فنزّل ملفها أولًا إن أردت الاحتفاظ بها.`, 'حذف نهائي')) {
+      deleteProject(id); renderHome(); toast('حُذفت الشجرة');
+    }
+  }
+});
+function openNew() { $('#npRoot').value = ''; $('#npName').value = ''; $('#npModal').hidden = false; $('#npRoot').focus(); }
+$('#newProjBtn').onclick = openNew;
+$('#npNo').onclick = () => $('#npModal').hidden = true;
+$('#npYes').onclick = () => {
+  const id = createProject(blankTree($('#npRoot').value.trim(), $('#npName').value.trim()));
+  $('#npModal').hidden = true; location.hash = id;
+};
+$('#npRoot').addEventListener('keydown', e => { if (e.key === 'Enter') $('#npYes').click(); });
+$('#importFile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
-  const r = new FileReader(); r.onload = () => importText(r.result); r.readAsText(f); e.target.value = '';
+  const r = new FileReader();
+  r.onload = () => {
+    try { const id = createProject(normalize(JSON.parse(r.result))); toast('فُتحت الشجرة وحُفظت ضمن أشجارك'); location.hash = id; }
+    catch { toast('هذا الملف ليس ملف شجرة صالحًا'); }
+  };
+  r.readAsText(f); e.target.value = '';
 };
 
-/* new tree */
-$('#newBtn').onclick = () => { $('#newRoot').value = ''; $('#newModal').hidden = false; $('#newRoot').focus(); };
-$('#nwNo').onclick = () => $('#newModal').hidden = true;
-$('#nwYes').onclick = () => {
-  snap();
-  const id = uid(), name = $('#newRoot').value.trim() || 'الجد الأعلى';
-  state = { v: 1, title: 'شجرة عائلة ' + name, rootId: id, nodes: { [id]: { id, name, note: '', parent: null, children: [] } }, up: state.up };
-  $('#newModal').hidden = true; selected = id; panel.hidden = false;
-  commit(); fit(); toast('بدأت شجرة جديدة');
-};
+/* ---------- routing ---------- */
+function showHome() {
+  curId = null; state = null; selected = null;
+  $('#homeBar').hidden = false; $('#home').hidden = false;
+  $('#edBar').hidden = true; $('#stage').hidden = true;
+  document.title = 'شجرة العائلة';
+  renderHome();
+}
+function openProject(id) {
+  const s = readProj(id);
+  if (!s) { toast('لم تُعثر على هذه الشجرة'); location.hash = ''; return; }
+  state = s; curId = id; selected = null; hist.length = 0; $('#undoBtn').disabled = true;
+  $('#search').value = ''; panel.hidden = true; hideConfirm();
+  $('#homeBar').hidden = true; $('#home').hidden = true;
+  $('#edBar').hidden = false; $('#stage').hidden = false;
+  render(); requestAnimationFrame(fit);
+}
+function route() {
+  document.querySelectorAll('.modal').forEach(m => m.hidden = true);
+  const id = location.hash.slice(1);
+  if (id && index.some(x => x.id === id)) openProject(id); else showHome();
+}
 
-let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2400); }
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing && state) { e.preventDefault(); undo(); }
+  if (e.key === 'Escape') {
+    const open = [...document.querySelectorAll('.modal')].find(m => !m.hidden);
+    if (open) open.hidden = true; else if (selected) select(null);
+  }
+});
+
+let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ---------- boot ---------- */
-render();
-requestAnimationFrame(fit);
-if (document.fonts) document.fonts.ready.then(() => { render(); fit(); });
+loadIndex();
+index = index.filter(e => store.get(PK(e.id)) !== null);
+if (!index.length) {
+  let legacy = null;
+  try { legacy = normalize(JSON.parse(store.get(LEGACY))); } catch {}
+  createProject(legacy || seed());
+}
+addEventListener('hashchange', route);
+route();
+if (document.fonts) document.fonts.ready.then(() => { if (state) { render(); fit(); } });
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fit, 150); });
 })();
 </script>
-
-
 </body>
 </html>
