@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>شجرة عائلة بن كراك</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Reem+Kufi:wght@500;700&display=swap">
+<style>
+/* Layout: full-screen canvas of leaves on branches; slim toolbar on top; editing panel docked to the right (bottom sheet on phones) */
+:root{
+  --bg:#EDF2EA; --surface:#FFFFFF; --surface-2:#F5F8F3; --ink:#1D291C; --muted:#5D6B5A; --line:#D2DCCD;
+  --leaf:#86C46F; --leaf-2:#5EA64C; --leaf-ink:#132310; --vein:#3F7F33; --bark:#7A5334; --ground:#CFD9C8;
+  --accent:#C77A22; --match:#E9B940; --danger:#B3402F;
+  --f-display:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --f-leaf:"Amiri","Traditional Arabic","Times New Roman",serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1510; --surface:#172018; --surface-2:#1C261D; --ink:#E3ECDF; --muted:#9BA997; --line:#2A362A;
+  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024;
+  --accent:#EBA84D; --match:#E9C04F; --danger:#E06B57; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0F1510; --surface:#172018; --surface-2:#1C261D; --ink:#E3ECDF; --muted:#9BA997; --line:#2A362A;
+  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024;
+  --accent:#EBA84D; --match:#E9C04F; --danger:#E06B57; color-scheme:dark }
+
+html{height:100%;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+[hidden]{display:none!important}
+*,*::before,*::after{box-sizing:inherit}
+body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;
+  display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;
+  line-height:1.2;white-space:nowrap;transition:background .15s,border-color .15s}
+button:hover:not(:disabled){border-color:var(--leaf-2);background:var(--surface-2)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{resize:vertical}
+
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;
+  padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  background:var(--surface);border-bottom:1px solid var(--line);position:relative;z-index:5}
+.brand{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1 1 260px}
+#titleIn{font-family:var(--f-display);font-weight:700;font-size:22px;border:0;background:transparent;padding:2px 0;
+  width:auto;min-width:0;flex:0 1 auto;field-sizing:content;max-width:100%}
+#titleIn:hover{background:var(--surface-2)}
+.stats{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#search{width:170px;padding:7px 10px}
+
+#stage{position:relative;overflow:hidden;min-height:0}
+#svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}
+#svg.panning{cursor:grabbing}
+.branch{fill:none;stroke:var(--bark);stroke-linecap:round}
+.trunk{fill:var(--bark)}
+.groundline{fill:var(--ground)}
+.node{cursor:pointer}
+.leaf{fill:url(#leafGrad);stroke:var(--leaf-2);stroke-width:1.2;transition:filter .15s}
+.vein{stroke:var(--vein);stroke-width:1.4;opacity:.35;fill:none}
+.name{font-family:var(--f-leaf);font-weight:700;fill:var(--leaf-ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.node:hover .leaf{filter:brightness(1.06)}
+.node.sel .leaf{stroke:var(--accent);stroke-width:3.2}
+.node.match .leaf{stroke:var(--match);stroke-width:3.2;stroke-dasharray:5 3}
+.node.dim{opacity:.35}
+
+.zoom{position:absolute;inset-block-end:calc(16px + env(safe-area-inset-bottom,0px));inset-inline-end:max(16px,env(safe-area-inset-left,0px));
+  display:flex;gap:6px;z-index:3}
+.zoom button{min-width:38px;box-shadow:0 1px 3px rgb(0 0 0 / .12)}
+.tip{position:absolute;inset-block-start:12px;inset-inline-start:max(16px,env(safe-area-inset-right,0px));margin:0;
+  font-size:13px;color:var(--muted);background:color-mix(in srgb,var(--surface) 85%,transparent);padding:6px 10px;border-radius:8px;pointer-events:none}
+
+#panel{position:absolute;inset-block:12px;inset-inline-start:12px;width:330px;max-width:calc(100% - 24px);
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgb(0 0 0 / .14);
+  padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px;z-index:4}
+.p-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.eyebrow{font-size:12px;letter-spacing:.02em;color:var(--muted);font-variant-numeric:tabular-nums}
+.icon-btn{padding:4px 10px;font-size:18px;line-height:1}
+label{font-size:13px;color:var(--muted);margin-bottom:-6px}
+#nameIn{font-family:var(--f-leaf);font-weight:700;font-size:22px;padding:6px 10px}
+.lineage{font-family:var(--f-leaf);font-size:16px;line-height:1.9;background:var(--surface-2);border-radius:10px;padding:8px 12px;color:var(--ink)}
+.lineage small{display:block;font-family:var(--f-body);font-size:12px;color:var(--muted);line-height:1.4}
+.group{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.group .wide{grid-column:1/-1}
+.primary{background:var(--leaf-2);border-color:var(--leaf-2);color:#fff;font-weight:600}
+.primary:hover:not(:disabled){background:var(--vein);border-color:var(--vein)}
+.hint{margin:-4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+.sep{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
+.danger-btn{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.confirm{background:color-mix(in srgb,var(--danger) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line));
+  border-radius:10px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13.5px}
+.confirm p{margin:0;flex:1 1 100%;line-height:1.5}
+.solid-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+
+.modal{position:fixed;inset:0;background:rgb(0 0 0 / .4);display:grid;place-items:center;z-index:20;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.card{background:var(--surface);border-radius:14px;padding:20px;width:min(560px,100%);display:flex;flex-direction:column;gap:12px;
+  max-height:90%;overflow:auto;border:1px solid var(--line)}
+.card h2{margin:0;font-family:var(--f-display);font-weight:700;font-size:20px}
+.card p{margin:0;color:var(--muted);line-height:1.6}
+.card textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr;text-align:left;height:200px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+.filebtn{position:relative;overflow:hidden;display:inline-flex}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+
+#toast{position:fixed;inset-block-end:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);
+  background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:14px;z-index:30;
+  opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+#toast.show{opacity:1}
+
+@media (max-width:720px){
+  .bar{padding-block:8px}
+  #titleIn{font-size:19px}
+  .tools button{padding:6px 9px;font-size:13.5px}
+  #search{width:100%;flex:1 1 100%;order:-1}
+  .tools{flex:1 1 100%}
+  #panel{inset-block:auto 0;inset-inline:0;width:auto;max-width:none;max-height:62%;border-radius:16px 16px 0 0;
+    padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  .tip{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <input id="titleIn" aria-label="اسم الشجرة" maxlength="60">
+    <span class="stats" id="stats"></span>
+  </div>
+  <div class="tools">
+    <input id="search" type="search" placeholder="ابحث عن اسم…" aria-label="بحث">
+    <button id="undoBtn" title="تراجع (Ctrl+Z)" disabled>↶ تراجع</button>
+    <button id="flipBtn" title="الجذر أسفل أو أعلى">⇅ قلب الاتجاه</button>
+    <button id="backupBtn">نسخة احتياطية</button>
+    <button id="newBtn">شجرة جديدة</button>
+  </div>
+</header>
+
+<main id="stage">
+  <svg id="svg" aria-label="شجرة العائلة">
+    <defs>
+      <linearGradient id="leafGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" style="stop-color:var(--leaf)"/>
+        <stop offset="1" style="stop-color:var(--leaf-2)"/>
+      </linearGradient>
+    </defs>
+    <g id="world"></g>
+  </svg>
+  <p class="tip">اضغط على أي ورقة لتعديلها أو لإضافة أصل أو فرع · اسحب للتحريك</p>
+  <div class="zoom">
+    <button id="zin" aria-label="تكبير">+</button>
+    <button id="zout" aria-label="تصغير">−</button>
+    <button id="fitBtn">ملاءمة</button>
+  </div>
+
+  <aside id="panel" hidden aria-label="تعديل الفرد">
+    <div class="p-head">
+      <span class="eyebrow" id="genLbl"></span>
+      <button class="icon-btn" id="closePanel" aria-label="إغلاق">×</button>
+    </div>
+    <label for="nameIn">الاسم</label>
+    <input id="nameIn" maxlength="40" autocomplete="off">
+    <div class="lineage" id="lineage"></div>
+
+    <div class="group">
+      <button class="primary wide" id="addChild">＋ إضافة فرع (ابن)</button>
+      <button id="addParent">＋ إضافة أصل (أب)</button>
+      <button id="addSib">＋ إضافة أخ</button>
+    </div>
+    <p class="hint" id="parentHint"></p>
+
+    <div class="group">
+      <button id="moveR" title="تقديم بين الإخوة">→ نقل يمينًا</button>
+      <button id="moveL" title="تأخير بين الإخوة">نقل يسارًا ←</button>
+    </div>
+
+    <label for="noteIn">ملاحظات</label>
+    <textarea id="noteIn" rows="3" placeholder="الكنية، سنة الميلاد أو الوفاة، مكان الإقامة…"></textarea>
+
+    <hr class="sep">
+    <div class="group">
+      <button class="danger-btn" id="delKeep">حذف الفرد فقط</button>
+      <button class="danger-btn" id="delBranch">حذف مع فروعه</button>
+    </div>
+    <div class="confirm" id="confirmBox" hidden>
+      <p id="confirmText"></p>
+      <button class="solid-danger" id="confirmYes">تأكيد الحذف</button>
+      <button id="confirmNo">إلغاء</button>
+    </div>
+  </aside>
+</main>
+
+<div class="modal" id="backupModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="bkTitle">
+    <h2 id="bkTitle">نسخة احتياطية</h2>
+    <p>الشجرة تُحفظ تلقائيًا في هذا المتصفح فقط. انسخ النص التالي واحفظه في مكان آمن، أو الصق نسخة سابقة ثم اضغط «استيراد».</p>
+    <textarea id="bkText" aria-label="بيانات الشجرة" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="primary" id="bkCopy">نسخ</button>
+      <button id="bkImport">استيراد من النص</button>
+      <span class="filebtn"><button tabindex="-1">فتح ملف…</button><input type="file" id="bkFile" accept=".json,application/json,text/plain" aria-label="فتح ملف"></span>
+      <button id="bkClose">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="newModal" hidden>
+  <div class="card" role="dialog" aria-labelledby="nwTitle">
+    <h2 id="nwTitle">بدء شجرة جديدة</h2>
+    <p>ستُستبدل الشجرة الحالية بشجرة فيها جدّ واحد. يمكنك التراجع بعدها مباشرةً، لكن يُفضّل أخذ نسخة احتياطية أولًا.</p>
+    <label for="newRoot">اسم الجد الأعلى</label>
+    <input id="newRoot" placeholder="مثال: بن كراك">
+    <div class="row">
+      <button class="solid-danger" id="nwYes">ابدأ شجرة جديدة</button>
+      <button id="nwNo">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+const KEY = 'family-tree-bnkrak-v1';
+const $ = s => document.querySelector(s);
+const svg = $('#svg'), world = $('#world'), panel = $('#panel');
+const uid = () => Math.random().toString(36).slice(2, 10);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- data ---------- */
+function seed() {
+  // من الورقة المكتوبة بخط اليد: من الجد الأعلى إلى أصغر الأحفاد
+  const chain = ['بن كراك','علي','سالم','أحمد','عبد الله','محمد','عاشور','محمد','الزبيري','عاشور','علي','عمر','محمد'];
+  const nodes = {}; let prev = null, rootId = null;
+  chain.forEach(name => {
+    const id = uid();
+    nodes[id] = { id, name, note: '', parent: prev, children: [] };
+    if (prev) nodes[prev].children.push(id); else rootId = id;
+    prev = id;
+  });
+  return { v: 1, title: 'شجرة عائلة بن كراك', rootId, nodes, up: true };
+}
+function normalize(o) {
+  if (!o || typeof o !== 'object' || !o.nodes || !o.rootId || !o.nodes[o.rootId]) throw new Error('bad');
+  const nodes = {};
+  for (const [id, n] of Object.entries(o.nodes)) {
+    nodes[id] = { id, name: String(n.name ?? '').slice(0, 40) || 'بدون اسم', note: String(n.note ?? ''),
+      parent: null, children: Array.isArray(n.children) ? n.children.filter(c => o.nodes[c]) : [] };
+  }
+  // rebuild parent links from the root, dropping anything unreachable
+  const seen = new Set(), keep = {};
+  (function walk(id, p) { if (seen.has(id)) return; seen.add(id); const n = nodes[id]; n.parent = p; keep[id] = n;
+    n.children = n.children.filter(c => !seen.has(c)); n.children.forEach(c => walk(c, id)); })(o.rootId, null);
+  return { v: 1, title: String(o.title || 'شجرة العائلة'), rootId: o.rootId, nodes: keep, up: o.up !== false };
+}
+function load() { try { const r = localStorage.getItem(KEY); return r ? normalize(JSON.parse(r)) : null; } catch { return null; } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
+
+let state = load() || seed();
+let selected = null;
+const hist = [];
+function snap() { hist.push(JSON.stringify(state)); if (hist.length > 100) hist.shift(); $('#undoBtn').disabled = false; }
+function undo() {
+  if (!hist.length) return;
+  state = JSON.parse(hist.pop());
+  if (selected && !state.nodes[selected]) selected = null;
+  $('#undoBtn').disabled = !hist.length;
+  commit(); toast('تم التراجع');
+}
+function commit() { save(); render(); refreshPanel(); }
+
+/* ---------- layout & render ---------- */
+const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY;
+let pos = {};
+function layout() {
+  pos = {}; let cursor = 0;
+  (function walk(id, d) {
+    const n = state.nodes[id];
+    n.children.forEach(c => walk(c, d + 1));
+    const x = n.children.length
+      ? (pos[n.children[0]].x + pos[n.children[n.children.length - 1]].x) / 2
+      : -(cursor++) * (NW + GX);          // RTL: first child sits on the right
+    pos[id] = { x, d, y: (state.up ? -1 : 1) * d * STEP };
+  })(state.rootId, 0);
+}
+function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
+function leafSize(name) {
+  const len = [...name].length;
+  const fs = len > 12 ? 15 : len > 8 ? 18 : 21;
+  const w = Math.min(NW, Math.max(98, len * fs * 0.62 + 46));
+  return { w, fs };
+}
+function render() {
+  layout();
+  const q = $('#search').value.trim();
+  let edges = '', leaves = '', extra = '';
+  const root = pos[state.rootId];
+  if (state.up) {
+    const x = root.x;
+    extra = `<ellipse class="groundline" cx="${x}" cy="118" rx="130" ry="9"/>
+      <path class="trunk" d="M${x-15},8 C${x-13},58 ${x-18},92 ${x-44},118 L${x+44},118 C${x+18},92 ${x+13},58 ${x+15},8 Z"/>`;
+  }
+  for (const id in pos) {
+    const n = state.nodes[id], a = pos[id];
+    n.children.forEach(c => {
+      const b = pos[c], my = (a.y + b.y) / 2, w = Math.max(2, 9 - a.d * 0.9).toFixed(1);
+      edges += `<path class="branch" stroke-width="${w}" d="M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}"/>`;
+    });
+    const { w, fs } = leafSize(n.name), h = 36, rot = hash(id) % 2 ? -6 : 6;
+    const isMatch = q && n.name.includes(q);
+    const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : ''].join(' ');
+    leaves += `<g class="${cls}" data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
+      <g transform="rotate(${rot})">
+        <path class="leaf" d="M${-w/2},0 C${-w/4},${-h} ${w/4},${-h} ${w/2},0 C${w/4},${h} ${-w/4},${h} ${-w/2},0Z"/>
+        <path class="vein" d="M${-w/2+8},0 Q0,${rot > 0 ? 3 : -3} ${w/2-6},0"/>
+      </g>
+      <text class="name" font-size="${fs}">${esc(n.name)}</text></g>`;
+  }
+  world.innerHTML = extra + edges + leaves;
+  applyView();
+  const gens = Math.max(...Object.values(pos).map(p => p.d)) + 1;
+  $('#stats').textContent = `${Object.keys(pos).length} فردًا · ${gens} أجيال`;
+  if (document.activeElement !== $('#titleIn')) $('#titleIn').value = state.title;
+}
+
+/* ---------- view (pan / zoom) ---------- */
+const view = { x: 0, y: 0, k: 1 };
+function applyView() { world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); }
+function freeArea() {
+  const r = svg.getBoundingClientRect();
+  const wide = innerWidth > 720 && !panel.hidden;
+  const side = wide ? panel.offsetWidth + 24 : 0;
+  const bottom = !wide && !panel.hidden ? panel.offsetHeight : 0;
+  return { r, w: r.width - side, h: r.height - bottom };
+}
+function fit() {
+  const b = world.getBBox(), { w, h } = freeArea(), pad = 40;
+  if (!b.width) return;
+  view.k = Math.max(0.15, Math.min(1.25, (w - pad * 2) / b.width, (h - pad * 2) / b.height));
+  view.x = w / 2 - (b.x + b.width / 2) * view.k;
+  view.y = h / 2 - (b.y + b.height / 2) * view.k;
+  applyView();
+}
+function zoomAt(f, cx, cy) {
+  const k = Math.max(0.15, Math.min(3, view.k * f)); f = k / view.k;
+  view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.k = k; applyView();
+}
+function ensureVisible(id) {
+  const p = pos[id]; if (!p) return;
+  const { w, h } = freeArea(), sx = view.x + p.x * view.k, sy = view.y + p.y * view.k, m = 70;
+  if (sx < m || sx > w - m || sy < m || sy > h - m) { view.x = w / 2 - p.x * view.k; view.y = h / 2 - p.y * view.k; applyView(); }
+}
+
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  const node = e.target.closest('.node');
+  drag = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, node: node && node.dataset.id };
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true; svg.classList.add('panning');
+  view.x = drag.vx + dx; view.y = drag.vy + dy; applyView();
+});
+svg.addEventListener('pointerup', () => {
+  if (!drag) return;
+  if (!drag.moved) drag.node ? select(drag.node) : select(null);
+  drag = null; svg.classList.remove('panning');
+});
+svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove('panning'); });
+svg.addEventListener('dblclick', e => { const n = e.target.closest('.node'); if (n) { select(n.dataset.id); $('#nameIn').focus(); $('#nameIn').select(); } });
+svg.addEventListener('wheel', e => {
+  e.preventDefault(); const r = svg.getBoundingClientRect();
+  zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+svg.addEventListener('keydown', e => {
+  const n = e.target.closest && e.target.closest('.node');
+  if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(n.dataset.id); $('#nameIn').focus(); }
+});
+const zc = f => { const { w, h } = freeArea(); zoomAt(f, w / 2, h / 2); };
+$('#zin').onclick = () => zc(1.2);
+$('#zout').onclick = () => zc(1 / 1.2);
+$('#fitBtn').onclick = fit;
+
+/* ---------- selection & panel ---------- */
+function select(id) {
+  const wasHidden = panel.hidden;
+  selected = id;
+  panel.hidden = !id;
+  hideConfirm();
+  render(); refreshPanel();
+  if (id && wasHidden) requestAnimationFrame(() => ensureVisible(id));
+}
+function lineageOf(id) {
+  const names = []; let n = state.nodes[id];
+  while (n) { names.push(n.name); n = state.nodes[n.parent]; }
+  return names.map((nm, i) => i === 0 || /^(بن|ابن|آل|أبو|ابو)\s/.test(nm) ? nm : 'بن ' + nm).join(' ');
+}
+function refreshPanel() {
+  if (!selected || !state.nodes[selected]) { panel.hidden = true; selected = null; return; }
+  const n = state.nodes[selected], p = state.nodes[n.parent];
+  const d = pos[selected] ? pos[selected].d : 0;
+  $('#genLbl').textContent = `الجيل ${d + 1} · الأبناء: ${n.children.length}`;
+  if (document.activeElement !== $('#nameIn')) $('#nameIn').value = n.name;
+  if (document.activeElement !== $('#noteIn')) $('#noteIn').value = n.note;
+  $('#lineage').innerHTML = `<small>النسب</small>${esc(lineageOf(selected))}`;
+  $('#parentHint').textContent = p
+    ? `«إضافة أصل» تُدرج جيلًا مفقودًا بين ${n.name} وأبيه ${p.name}.`
+    : `${n.name} هو الجد الأعلى الآن؛ «إضافة أصل» تضيف أبًا له فيصبح هو الجذر الجديد.`;
+  $('#addSib').disabled = !p;
+  const idx = p ? p.children.indexOf(selected) : -1;
+  $('#moveR').disabled = !p || idx <= 0;
+  $('#moveL').disabled = !p || idx === p.children.length - 1;
+  $('#delBranch').disabled = !p;
+  $('#delKeep').disabled = !p && n.children.length !== 1;
+}
+
+function newNode(name, parent) { const id = uid(); state.nodes[id] = { id, name, note: '', parent, children: [] }; return id; }
+function afterAdd(id) { selected = id; commit(); requestAnimationFrame(() => { ensureVisible(id); const i = $('#nameIn'); i.focus(); i.select(); }); }
+
+$('#addChild').onclick = () => {
+  snap(); const id = newNode('اسم الابن', selected);
+  state.nodes[selected].children.push(id); afterAdd(id); toast('أُضيف فرع جديد — اكتب الاسم');
+};
+$('#addSib').onclick = () => {
+  const n = state.nodes[selected], p = state.nodes[n.parent]; if (!p) return;
+  snap(); const id = newNode('اسم الأخ', p.id);
+  p.children.splice(p.children.indexOf(n.id) + 1, 0, id); afterAdd(id); toast('أُضيف أخ — اكتب الاسم');
+};
+$('#addParent').onclick = () => {
+  const n = state.nodes[selected]; snap();
+  const id = newNode('اسم الأب', n.parent);
+  if (n.parent) { const p = state.nodes[n.parent]; p.children[p.children.indexOf(n.id)] = id; }
+  else state.rootId = id;
+  state.nodes[id].children = [n.id]; n.parent = id;
+  afterAdd(id); toast('أُضيف أصل — اكتب الاسم');
+};
+function move(dir) {
+  const n = state.nodes[selected], p = state.nodes[n.parent]; if (!p) return;
+  const i = p.children.indexOf(n.id), j = i + dir; if (j < 0 || j >= p.children.length) return;
+  snap(); [p.children[i], p.children[j]] = [p.children[j], p.children[i]]; commit();
+}
+$('#moveR').onclick = () => move(-1);
+$('#moveL').onclick = () => move(1);
+
+let editSnap = false;
+$('#nameIn').addEventListener('focus', () => editSnap = true);
+$('#nameIn').addEventListener('input', e => {
+  if (!selected) return; if (editSnap) { snap(); editSnap = false; }
+  state.nodes[selected].name = e.target.value.trim() || 'بدون اسم'; save(); render();
+  $('#lineage').innerHTML = `<small>النسب</small>${esc(lineageOf(selected))}`;
+});
+$('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('#nameIn').addEventListener('blur', () => refreshPanel());
+let noteSnap = false;
+$('#noteIn').addEventListener('focus', () => noteSnap = true);
+$('#noteIn').addEventListener('input', e => { if (!selected) return; if (noteSnap) { snap(); noteSnap = false; } state.nodes[selected].note = e.target.value; save(); });
+$('#closePanel').onclick = () => select(null);
+
+/* delete with in-page confirmation */
+let pendingDel = null;
+function count(id) { return 1 + state.nodes[id].children.reduce((s, c) => s + count(c), 0); }
+function hideConfirm() { pendingDel = null; $('#confirmBox').hidden = true; }
+$('#delKeep').onclick = () => {
+  const n = state.nodes[selected];
+  pendingDel = 'keep';
+  $('#confirmText').textContent = n.parent
+    ? `سيُحذف «${n.name}» وينتقل أبناؤه (${n.children.length}) إلى أبيه مباشرة.`
+    : `سيُحذف الجد «${n.name}» ويصبح ابنه «${state.nodes[n.children[0]].name}» هو الجذر.`;
+  $('#confirmBox').hidden = false;
+};
+$('#delBranch').onclick = () => {
+  const n = state.nodes[selected]; pendingDel = 'branch';
+  $('#confirmText').textContent = `سيُحذف «${n.name}» ومعه كل فروعه (${count(n.id)} فردًا).`;
+  $('#confirmBox').hidden = false;
+};
+$('#confirmNo').onclick = hideConfirm;
+$('#confirmYes').onclick = () => {
+  const n = state.nodes[selected]; if (!n || !pendingDel) return;
+  snap();
+  const p = state.nodes[n.parent];
+  if (pendingDel === 'keep') {
+    if (p) {
+      p.children.splice(p.children.indexOf(n.id), 1, ...n.children);
+      n.children.forEach(c => state.nodes[c].parent = p.id);
+    } else {
+      const c = n.children[0]; state.nodes[c].parent = null; state.rootId = c;
+    }
+    delete state.nodes[n.id];
+  } else {
+    p.children.splice(p.children.indexOf(n.id), 1);
+    (function rm(id) { state.nodes[id].children.forEach(rm); delete state.nodes[id]; })(n.id);
+  }
+  hideConfirm(); selected = p ? p.id : state.rootId; commit(); toast('تم الحذف — يمكنك التراجع');
+};
+
+/* ---------- toolbar ---------- */
+$('#titleIn').addEventListener('input', e => { state.title = e.target.value; save(); });
+$('#titleIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('#undoBtn').onclick = undo;
+$('#flipBtn').onclick = () => { state.up = !state.up; save(); render(); fit(); };
+$('#search').addEventListener('input', () => {
+  render();
+  const q = $('#search').value.trim(); if (!q) return;
+  const hit = Object.values(state.nodes).find(n => n.name.includes(q));
+  if (hit) ensureVisible(hit.id);
+});
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); }
+  if (e.key === 'Escape') {
+    if (!$('#backupModal').hidden) $('#backupModal').hidden = true;
+    else if (!$('#newModal').hidden) $('#newModal').hidden = true;
+    else if (selected) select(null);
+  }
+});
+
+/* backup */
+$('#backupBtn').onclick = () => { $('#bkText').value = JSON.stringify(state, null, 1); $('#backupModal').hidden = false; };
+$('#bkClose').onclick = () => $('#backupModal').hidden = true;
+$('#bkCopy').onclick = () => {
+  const t = $('#bkText');
+  const fallback = () => { t.focus(); t.select(); toast('النص محدد — انسخه يدويًا'); };
+  try { navigator.clipboard.writeText(t.value).then(() => toast('نُسخت البيانات'), fallback); } catch { fallback(); }
+};
+function importText(txt) {
+  try {
+    const s = normalize(JSON.parse(txt)); snap(); state = s; selected = null; panel.hidden = true;
+    commit(); fit(); $('#backupModal').hidden = true; toast(`استُوردت ${Object.keys(state.nodes).length} أفراد`);
+  } catch { toast('تعذّر الاستيراد: النص ليس نسخة صالحة من هذه الشجرة'); }
+}
+$('#bkImport').onclick = () => importText($('#bkText').value);
+$('#bkFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => importText(r.result); r.readAsText(f); e.target.value = '';
+};
+
+/* new tree */
+$('#newBtn').onclick = () => { $('#newRoot').value = ''; $('#newModal').hidden = false; $('#newRoot').focus(); };
+$('#nwNo').onclick = () => $('#newModal').hidden = true;
+$('#nwYes').onclick = () => {
+  snap();
+  const id = uid(), name = $('#newRoot').value.trim() || 'الجد الأعلى';
+  state = { v: 1, title: 'شجرة عائلة ' + name, rootId: id, nodes: { [id]: { id, name, note: '', parent: null, children: [] } }, up: state.up };
+  $('#newModal').hidden = true; selected = id; panel.hidden = false;
+  commit(); fit(); toast('بدأت شجرة جديدة');
+};
+
+let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2400); }
+
+/* ---------- boot ---------- */
+render();
+requestAnimationFrame(fit);
+if (document.fonts) document.fonts.ready.then(() => { render(); fit(); });
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fit, 150); });
+})();
+</script>
+
+
+</body>
+</html>
