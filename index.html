@@ -71,6 +71,10 @@ textarea{resize:vertical}
 .page img{max-width:100%;max-height:100%;display:block}
 .pvinfo{font-size:13px;color:var(--muted);line-height:1.6}
 .pvinfo.warn{color:var(--danger)}
+.dens{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;background:var(--surface-2);border-radius:12px;padding:10px 12px}
+.dens b{font-size:14px}.dens small{font-size:12px;color:var(--muted)}
+.dens .ends{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-4px}
+.dens input{width:100%}
 .exrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 @media (max-width:720px){#mini{display:none}}
 .filebtn{position:relative;overflow:hidden;display:inline-flex}
@@ -337,6 +341,12 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <h2 id="stTitle">تنسيق تلقائي</h2>
     <p>اختر شكلًا وتُرتَّب الشجرة عليه تلقائيًا. اختيار شكل يلغي التحريك اليدوي للأوراق، ويبقى حجمها كما هو، ويمكنك التراجع.</p>
     <div class="styles" id="styles"></div>
+    <div class="dens" id="densBox">
+      <b>درجة التقارب</b>
+      <input type="range" id="densIn" min="0" max="4" step="1" aria-label="درجة التقارب">
+      <button id="densAuto" aria-pressed="true">تلقائي</button>
+      <div class="ends"><span>متباعدة وعريضة</span><small id="densOut"></small><span>متقاربة وأطول</span></div>
+    </div>
     <div class="row">
       <button id="stReset">↺ إلغاء التحريك اليدوي فقط</button>
       <button id="stClose">إغلاق</button>
@@ -451,6 +461,7 @@ function normalize(o) {
   const out = { v: 2, title: String(o.title || 'شجرة العائلة').slice(0, 60), rootId: o.rootId, nodes: keep, up: o.up !== false };
   if (STYLES[o.style] && o.style !== 'tree') out.style = o.style;
   const au = String(o.author ?? '').trim().slice(0, 60); if (au) out.author = au;
+  if (Number.isInteger(o.density) && o.density >= 0 && o.density < 40) out.density = o.density;
   return out;
 }
 
@@ -482,11 +493,17 @@ function colorsOf(s) {
   return out;
 }
 const hasTrunk = s => s.up && ['tree', 'wide', 'fan'].includes(styleOf(s));
-/* Compact layout: each subtree is packed against its neighbours by its real outline (contour) row by row,
-   so a short branch tucks in beside a tall one, and three or more childless siblings form a small cluster
-   above their father instead of a long row. u = across the generations, v = away from the root. */
-function packLayout(s, side) {
-  const GAP = side ? 8 : 14, STEPV = side ? NW + 44 : STEP, B = side ? 40 : 30;
+/* Compact layout: each subtree is packed against its neighbours by its real outline (contour), childless
+   brothers form a small cluster above their father, and on large trees the deeper branches stack their sons
+   up along the branch. packAuto tries these from roomiest to tightest and keeps the one whose shape best
+   fits a screen or a landscape page. u = across the generations, v = away from the root. */
+/* lvl: 0..3 grouping strength; D: depth from which sons stack along the branch (Infinity = never) */
+function packLayout(s, side, lvl = 0, D = Infinity) {
+  const GAP = side ? 8 : 14, B = side ? 20 : 15;
+  const Z = lvl >= 2 && !side ? 58 : 0;
+  const STEPV = side ? NW + 44 : STEP + (Z ? 34 : 0);
+  const TH = lvl >= 1 ? 2 : 3;
+  const colsFor = m => lvl >= 3 ? Math.max(1, Math.ceil(m / 3)) : lvl >= 1 ? (m <= 6 ? 2 : m <= 12 ? 3 : 4) : (m <= 4 ? 2 : m <= 9 ? 3 : 4);
   const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w, l: h * 1.55 }; };
   function contour(items) {
     const lo = {}, hi = {};
@@ -496,36 +513,52 @@ function packLayout(s, side) {
     }
     return { lo, hi };
   }
+  const ext = items => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const it of items) { a = Math.min(a, it.u - it.a / 2); b = Math.max(b, it.u + it.a / 2); c = Math.min(c, it.v - it.l / 2); d = Math.max(d, it.v + it.l / 2); }
+    return { u0: a, u1: b, v0: c, v1: d }; };
   const single = id => ({ items: [{ id, u: 0, v: 0, ...box(id) }], anchor: 0 });
   function cluster(ids) {
-    const m = ids.length, cols = m <= 4 ? 2 : m <= 9 ? 3 : 4, bs = ids.map(box);
-    const ca = Math.max(...bs.map(b => b.a)) + GAP, cl = side ? Math.max(...bs.map(b => b.l)) + 24 : 62;
+    const m = ids.length, cols = Math.min(m, colsFor(m)), bs = ids.map(box);
+    const ca = Math.max(...bs.map(b => b.a)) + GAP, cl = side ? Math.max(...bs.map(b => b.l)) + 24 : 60;
     return { anchor: 0, items: ids.map((id, i) => {
       const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, m - r * cols);
       return { id, u: (c - (inRow - 1) / 2) * ca, v: r * cl, ...bs[i] };
     }) };
   }
-  function place(id) {
-    const n = s.nodes[id], leafKids = n.children.filter(k => !s.nodes[k].children.length), grouped = leafKids.length >= 3;
+  function place(id, d) {
+    const n = s.nodes[id], me = { id, u: 0, v: 0, ...box(id) };
+    if (!n.children.length) return { items: [me], anchor: 0 };
+    if (d >= D) {
+      // sons climb the branch, alternating sides, each with its own (stacked) branch
+      const top = [STEPV * 0.55, STEPV * 0.55 + (side ? 0 : 30)], placed = [];
+      let alt = 0;
+      n.children.forEach((k, i) => {
+        const un = place(k, d + 1), e = ext(un.items), leafy = un.items.length === 1, sd = leafy ? (alt++ % 2) : 1;
+        const U = sd ? -e.u0 + 6 : -e.u1 - 6, V = top[sd] - e.v0;
+        un.items.forEach(it => placed.push({ ...it, u: it.u + U, v: it.v + V }));
+        top[sd] = V + e.v1 + 10; if (!leafy) top[0] = Math.max(top[0], V + (e.v1 - e.v0) * 0 + 10);
+      });
+      return { items: [me, ...placed], anchor: 0 };
+    }
+    const leafKids = n.children.filter(k => !s.nodes[k].children.length), grouped = leafKids.length >= TH;
     const units = []; let gDone = false;
     for (const k of n.children) {
       if (grouped && !s.nodes[k].children.length) { if (!gDone) { gDone = true; units.push(cluster(leafKids)); } continue; }
-      units.push(s.nodes[k].children.length ? place(k) : single(k));
+      units.push(s.nodes[k].children.length ? place(k, d + 1) : single(k));
     }
-    const me = { id, u: 0, v: 0, ...box(id) };
-    if (!units.length) return { items: [me], anchor: 0 };
-    const acc = { lo: {}, hi: {} }, placed = [], anchors = [];
+    const acc = { lo: {}, hi: {} }, placed = [], anchors = [], zig = Z && units.length >= 3;
     units.forEach((un, i) => {
-      const uc = contour(un.items);
+      const dv = zig && i % 2 ? Z : 0;
+      const items = dv ? un.items.map(it => ({ ...it, v: it.v + dv })) : un.items;
+      const uc = contour(items);
       let U = 0;
       if (i) {
         U = -Infinity;
         for (const b in uc.lo) if (b in acc.hi) U = Math.max(U, acc.hi[b] + GAP - uc.lo[b]);
         if (U === -Infinity) U = Math.max(...Object.values(acc.hi)) + GAP - Math.min(...Object.values(uc.lo));
-        U = Math.max(U, anchors[i - 1] + 20);            // keep siblings in their order
+        U = Math.max(U, anchors[i - 1] + 20);
       }
-      const shifted = un.items.map(it => ({ ...it, u: it.u + U }));
-      const sc = contour(shifted);
+      const shifted = items.map(it => ({ ...it, u: it.u + U })), sc = contour(shifted);
       for (const b in sc.lo) { if (!(b in acc.lo) || sc.lo[b] < acc.lo[b]) acc.lo[b] = sc.lo[b]; if (!(b in acc.hi) || sc.hi[b] > acc.hi[b]) acc.hi[b] = sc.hi[b]; }
       shifted.forEach(it => placed.push({ ...it, v: it.v + STEPV }));
       anchors.push(un.anchor + U);
@@ -533,7 +566,40 @@ function packLayout(s, side) {
     const pu = (anchors[0] + anchors[anchors.length - 1]) / 2;
     return { items: [me, ...placed.map(it => ({ ...it, u: it.u - pu }))], anchor: 0 };
   }
-  return place(s.rootId).items;
+  return place(s.rootId, 0).items;
+}
+/* the compaction ladder, from roomiest to tightest; auto picks the first that fits the target shape */
+function packLevels(maxD) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= 1; D--) L.push([3, D]); return L; }
+const packCache = new Map();
+function packAuto(s, side) {
+  const target = side ? 1 / 1.5 : 1.5;
+  let maxD = 0, sig = (side ? 'h' : 'v') + (s.density ?? 'a') + '|';
+  (function w(id, d) { const n = s.nodes[id]; maxD = Math.max(maxD, d); sig += id + ':' + n.name + ':' + (n.size || 1) + '(';
+    n.children.forEach(c => w(c, d + 1)); sig += ')'; })(s.rootId, 0);
+  if (packCache.has(sig)) return packCache.get(sig);
+  const levels = packLevels(maxD), measure = ([lvl, D]) => {
+    const items = packLayout(s, side, lvl, D);
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const it of items) { a = Math.min(a, it.u - it.a / 2); b = Math.max(b, it.u + it.a / 2); c = Math.min(c, it.v - it.l / 2); d = Math.max(d, it.v + it.l / 2); }
+    return { items, r: (b - a) / (d - c) };
+  };
+  let res;
+  const fixed = Number.isInteger(s.density) ? Math.min(s.density, levels.length - 1) : -1;
+  if (fixed >= 0) res = { ...measure(levels[fixed]), level: fixed };
+  else {
+    // the roomiest arrangement whose shape is closest to the target (slight bias toward roomier)
+    let best = null;
+    for (let i = 0; i < levels.length; i++) {
+      const m = measure(levels[i]), score = Math.abs(Math.log(m.r / target)) + i * 0.02;
+      if (!best || score < best.score) best = { ...m, score, level: i };
+      if (m.r <= target) break;
+    }
+    res = best;
+  }
+  res.count = levels.length;
+  if (packCache.size > 30) packCache.clear();
+  packCache.set(sig, res);
+  return res;
 }
 function layout(s, o = {}) {
   const st = o.style || styleOf(s), side = st === 'side', polar = st === 'fan' || st === 'radial';
@@ -550,7 +616,7 @@ function layout(s, o = {}) {
   })(s.rootId, 0);
   const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
   if (st === 'tree' || side) {
-    for (const it of packLayout(s, side)) {
+    for (const it of packAuto(s, side).items) {
       const q = p[it.id];
       if (side) { q.y = it.u; q.x = sy * it.v; q.k = 'h'; } else { q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
     }
@@ -986,7 +1052,7 @@ async function openStyles() {
   box.innerHTML = Object.entries(STYLES).map(([k, v]) =>
     `<button class="stcard${k === cur ? ' on' : ''}" data-style="${k}" aria-pressed="${k === cur}"><canvas></canvas><b>${v.name}${k === cur ? ' · الحالي' : ''}</b><span>${v.desc}</span></button>`).join('');
   $('#stReset').disabled = !hasOffsets(state);
-  $('#styleModal').hidden = false;
+  $('#styleModal').hidden = false; refreshDens();
   await fontsReady();
   box.querySelectorAll('.stcard').forEach(b => {
     const prev = drawTree({ ...state, style: b.dataset.style }, { fitW: 360, fitH: 240, pad: 14, noOff: true });
@@ -996,6 +1062,23 @@ async function openStyles() {
   });
 }
 $('#styleBtn').onclick = openStyles;
+function refreshDens() {
+  const st = styleOf(state), ok = st === 'tree' || st === 'side', box = $('#densBox');
+  box.style.opacity = ok ? 1 : .5; $('#densIn').disabled = !ok;
+  if (!ok) { $('#densOut').textContent = 'متاحة في الشكلين المتقاربين'; $('#densAuto').disabled = true; return; }
+  const r = packAuto(state, st === 'side'), auto = !Number.isInteger(state.density);
+  $('#densIn').max = r.count - 1; $('#densIn').value = r.level;
+  $('#densAuto').disabled = false; $('#densAuto').setAttribute('aria-pressed', auto);
+  $('#densAuto').textContent = auto ? '✓ تلقائي' : 'تلقائي';
+  $('#densOut').textContent = `${auto ? 'تلقائي: ' : ''}الدرجة ${r.level + 1} من ${r.count}`;
+}
+let densSnap = false;
+$('#densIn').addEventListener('pointerdown', () => densSnap = true);
+$('#densIn').addEventListener('input', e => {
+  if (densSnap || !hist.length) { snap(); densSnap = false; }
+  state.density = +e.target.value; clearOffsets(); save(); render(); fit(); refreshDens();
+});
+$('#densAuto').onclick = () => { snap(); delete state.density; clearOffsets(); commit(); fit(); refreshDens(); toast('عاد التقارب إلى التلقائي'); };
 $('#stClose').onclick = () => $('#styleModal').hidden = true;
 $('#styles').addEventListener('click', e => {
   const b = e.target.closest('.stcard'); if (!b) return;
