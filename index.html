@@ -87,7 +87,12 @@ textarea{resize:vertical}
 .branch{fill:none;stroke:var(--bark);stroke-linecap:round}
 .trunk{fill:var(--bark)}
 .groundline{fill:var(--ground)}
-.node{cursor:pointer}
+.node{cursor:grab}
+#svg.dragging,#svg.dragging .node{cursor:grabbing}
+.node.lift .leaf{filter:drop-shadow(0 6px 8px rgb(0 0 0 / .28))}
+.node.drop .leaf{stroke:var(--accent);stroke-width:4;stroke-dasharray:6 4}
+.drophint{position:absolute;inset-block-end:64px;left:50%;transform:translateX(-50%);margin:0;background:var(--ink);color:var(--surface);
+  padding:7px 12px;border-radius:8px;font-size:14px;pointer-events:none;z-index:4;max-width:calc(100% - 32px);text-align:center}
 .leaf{fill:url(#leafGrad);stroke:var(--leaf-2);stroke-width:1.2;transition:filter .15s}
 .vein{stroke:var(--vein);stroke-width:1.4;opacity:.35;fill:none}
 .name{font-family:var(--f-leaf);font-weight:700;fill:var(--leaf-ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
@@ -177,6 +182,7 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <input id="search" type="search" placeholder="ابحث عن اسم…" aria-label="بحث">
     <button id="undoBtn" title="تراجع (Ctrl+Z)" disabled>↶ تراجع</button>
     <button id="flipBtn" title="الجذر أسفل أو أعلى">⇅ قلب الاتجاه</button>
+    <button id="autoBtn" title="إلغاء كل التحريك اليدوي وإعادة الترتيب التلقائي">↺ ترتيب تلقائي</button>
     <button id="backupBtn">نسخة نصية</button>
     <button id="exportBtn" class="primary">تصدير صورة / PDF</button>
   </div>
@@ -199,7 +205,8 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     </defs>
     <g id="world"></g>
   </svg>
-  <p class="tip">اضغط على أي ورقة لتعديلها أو لإضافة أصل أو فرع · اسحب للتحريك</p>
+  <p class="tip">اضغط على ورقة لتعديلها · اسحب الورقة لتحريك فرعها · أفلتها على اسم آخر لنقلها تحته · اسحب الخلفية للتنقل</p>
+  <p class="drophint" id="dropHint" hidden></p>
   <div class="zoom">
     <button id="zin" aria-label="تكبير">+</button>
     <button id="zout" aria-label="تصغير">−</button>
@@ -225,7 +232,9 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <div class="group">
       <button id="moveR" title="تقديم بين الإخوة">→ نقل يمينًا</button>
       <button id="moveL" title="تأخير بين الإخوة">نقل يسارًا ←</button>
+      <button id="resetPos" title="إلغاء تحريك هذا الفرع يدويًا">↺ إرجاع الفرع لمكانه</button>
     </div>
+    <p class="hint">اسحب الورقة لتحريكها مع فروعها، أو أفلتها فوق اسم آخر لتصبح ابنًا له.</p>
 
     <label for="noteIn">ملاحظات</label>
     <textarea id="noteIn" rows="3" placeholder="الكنية، سنة الميلاد أو الوفاة، مكان الإقامة…"></textarea>
@@ -355,6 +364,9 @@ function normalize(o) {
   for (const [id, n] of Object.entries(o.nodes)) {
     nodes[id] = { id, name: String(n.name ?? '').slice(0, 40) || 'بدون اسم', note: String(n.note ?? ''),
       parent: null, children: Array.isArray(n.children) ? n.children.filter(c => o.nodes[c]) : [] };
+    const ox = +n.ox, oy = +n.oy;
+    if (Number.isFinite(ox) && ox) nodes[id].ox = Math.round(Math.max(-1e5, Math.min(1e5, ox)));
+    if (Number.isFinite(oy) && oy) nodes[id].oy = Math.round(Math.max(-1e5, Math.min(1e5, oy)));
   }
   const seen = new Set(), keep = {};
   (function walk(id, p) { if (seen.has(id)) return; seen.add(id); const n = nodes[id]; n.parent = p; keep[id] = n;
@@ -374,6 +386,11 @@ function layout(s) {
       : -(cursor++) * (NW + GX);              // RTL: first child on the right
     p[id] = { x, d, y: (s.up ? -1 : 1) * d * STEP };
   })(s.rootId, 0);
+  // manual drags: each node's offset moves it and everything below it
+  (function off(id, ax, ay) {
+    const n = s.nodes[id]; ax += n.ox || 0; ay += n.oy || 0;
+    p[id].x += ax; p[id].y += ay; n.children.forEach(c => off(c, ax, ay));
+  })(s.rootId, 0, 0);
   return p;
 }
 function statsOf(s) { const v = Object.values(layout(s)); return { count: v.length, gens: Math.max(...v.map(x => x.d)) + 1 }; }
@@ -387,10 +404,11 @@ const leafD = w => `M${-w/2},0 C${-w/4},${-LH} ${w/4},${-LH} ${w/2},0 C${w/4},${
 const veinD = (w, rot) => `M${-w/2+8},0 Q0,${rot > 0 ? 3 : -3} ${w/2-6},0`;
 const branchD = (a, b) => { const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`; };
 const branchW = d => Math.max(2, 9 - d * 0.9);
-const trunkD = x => `M${x-15},8 C${x-13},58 ${x-18},92 ${x-44},118 L${x+44},118 C${x+18},92 ${x+13},58 ${x+15},8 Z`;
+const trunkD = (x, y = 0) => `M${x-15},${y+8} C${x-13},${y+58} ${x-18},${y+92} ${x-44},${y+118} L${x+44},${y+118} C${x+18},${y+92} ${x+13},${y+58} ${x+15},${y+8} Z`;
+const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
 
 /* ---------- editor state ---------- */
-let state = null, curId = null, selected = null, pos = {};
+let state = null, curId = null, selected = null, pos = {}, dragIds = null, dropId = null;
 const hist = [];
 function snap() { hist.push(JSON.stringify(state)); if (hist.length > 100) hist.shift(); $('#undoBtn').disabled = false; }
 function undo() {
@@ -408,15 +426,16 @@ function render() {
   const q = $('#search').value.trim();
   let edges = '', leaves = '', extra = '';
   if (state.up) {
-    const x = pos[state.rootId].x;
-    extra = `<ellipse class="groundline" cx="${x}" cy="118" rx="130" ry="9"/><path class="trunk" d="${trunkD(x)}"/>`;
+    const { x, y } = pos[state.rootId];
+    extra = `<ellipse class="groundline" cx="${x}" cy="${y + 118}" rx="130" ry="9"/><path class="trunk" d="${trunkD(x, y)}"/>`;
   }
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
     n.children.forEach(c => { edges += `<path class="branch" stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
     const { w, fs } = leafSize(n.name), rot = leafRot(id);
     const isMatch = q && n.name.includes(q);
-    const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : ''].join(' ');
+    const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : '',
+      dragIds && dragIds.has(id) ? 'lift' : '', id === dropId ? 'drop' : ''].join(' ');
     leaves += `<g class="${cls}" data-id="${id}" transform="translate(${a.x},${a.y})" tabindex="0" role="button" aria-label="${esc(n.name)}">
       <g transform="rotate(${rot})"><path class="leaf" d="${leafD(w)}"/><path class="vein" d="${veinD(w, rot)}"/></g>
       <text class="name" font-size="${fs}">${esc(n.name)}</text></g>`;
@@ -425,6 +444,7 @@ function render() {
   applyView();
   const st = statsOf(state);
   $('#stats').textContent = `${st.count} فردًا · ${st.gens} أجيال`;
+  $('#autoBtn').disabled = !hasOffsets(state);
   if (document.activeElement !== $('#titleIn')) $('#titleIn').value = state.title;
   document.title = state.title;
 }
@@ -456,26 +476,79 @@ function ensureVisible(id) {
   if (sx < m || sx > w - m || sy < m || sy > h - m) { view.x = w / 2 - p.x * view.k; view.y = h / 2 - p.y * view.k; applyView(); }
 }
 
-let drag = null;
+let drag = null, dragRaf = 0;
+function toWorld(e) { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }; }
+function subtreeOf(id) { const S = new Set(); (function w(i) { S.add(i); state.nodes[i].children.forEach(w); })(id); return S; }
+function dropTargetAt(pt, excl) {
+  let best = null, bd = Infinity;
+  for (const id in pos) {
+    if (excl.has(id)) continue;
+    const a = pos[id], { w } = leafSize(state.nodes[id].name), dx = Math.abs(pt.x - a.x), dy = Math.abs(pt.y - a.y);
+    if (dx < w / 2 && dy < LH * 0.85 && dx + dy < bd) { bd = dx + dy; best = id; }
+  }
+  return best;
+}
+function showDropHint() {
+  const h = $('#dropHint');
+  if (!drag || drag.mode !== 'node' || !drag.moved) { h.hidden = true; return; }
+  const n = state.nodes[drag.node];
+  h.textContent = dropId
+    ? (dropId === n.parent ? `أفلت لإرجاع «${n.name}» إلى مكانه تحت أبيه` : `أفلت ليصبح «${n.name}» ابنًا لـ«${state.nodes[dropId].name}»`)
+    : n.parent ? `يتحرك «${n.name}» مع فروعه (${dragIds.size - 1})` : 'تتحرك الشجرة كاملة';
+  h.hidden = false;
+}
 svg.addEventListener('pointerdown', e => {
-  if (e.button > 0) return;
+  if (e.button > 0 || drag) return;
   const node = e.target.closest('.node');
-  drag = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, node: node && node.dataset.id };
+  drag = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, node: node && node.dataset.id, mode: node ? 'node' : 'pan' };
   svg.setPointerCapture(e.pointerId);
 });
 svg.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-  drag.moved = true; svg.classList.add('panning');
-  view.x = drag.vx + dx; view.y = drag.vy + dy; applyView();
+  if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    if (drag.mode === 'node') {
+      snap(); const n = state.nodes[drag.node];
+      drag.ox = n.ox || 0; drag.oy = n.oy || 0; dragIds = subtreeOf(drag.node);
+      svg.classList.add('dragging');
+    } else svg.classList.add('panning');
+  }
+  if (drag.mode === 'pan') { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); return; }
+  const n = state.nodes[drag.node];
+  n.ox = Math.round(drag.ox + dx / view.k); n.oy = Math.round(drag.oy + dy / view.k);
+  if (!n.ox) delete n.ox; if (!n.oy) delete n.oy;
+  const pt = toWorld(e);
+  if (!dragRaf) dragRaf = requestAnimationFrame(() => {
+    dragRaf = 0; if (!drag) return;
+    pos = layout(state); dropId = dropTargetAt(pt, dragIds); render(); showDropHint();
+  });
 });
-svg.addEventListener('pointerup', () => {
+function endDrag(cancel) {
   if (!drag) return;
-  if (!drag.moved) select(drag.node || null);
-  drag = null; svg.classList.remove('panning');
-});
-svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove('panning'); });
+  const d = drag; drag = null; cancelAnimationFrame(dragRaf); dragRaf = 0;
+  svg.classList.remove('panning', 'dragging'); $('#dropHint').hidden = true;
+  if (!d.moved) { if (!cancel) select(d.node || null); return; }
+  if (d.mode === 'node') {
+    const n = state.nodes[d.node], to = cancel ? null : dropId;
+    dragIds = null; dropId = null;
+    if (cancel) { if (d.ox) n.ox = d.ox; else delete n.ox; if (d.oy) n.oy = d.oy; else delete n.oy; }
+    else if (to) {
+      delete n.ox; delete n.oy;
+      if (to === n.parent) toast(`عاد «${n.name}» إلى مكانه`);
+      else {
+        const old = state.nodes[n.parent];
+        old.children.splice(old.children.indexOf(n.id), 1);
+        state.nodes[to].children.push(n.id); n.parent = to;
+        toast(`أصبح «${n.name}» ابنًا لـ«${state.nodes[to].name}» — يمكنك التراجع`);
+      }
+    }
+    commit();
+  }
+}
+svg.addEventListener('pointerup', () => endDrag(false));
+svg.addEventListener('pointercancel', () => endDrag(true));
 svg.addEventListener('dblclick', e => { const n = e.target.closest('.node'); if (n) { select(n.dataset.id); $('#nameIn').focus(); $('#nameIn').select(); } });
 svg.addEventListener('wheel', e => {
   e.preventDefault(); const r = svg.getBoundingClientRect();
@@ -516,6 +589,7 @@ function refreshPanel() {
   const idx = p ? p.children.indexOf(selected) : -1;
   $('#moveR').disabled = !p || idx <= 0;
   $('#moveL').disabled = !p || idx === p.children.length - 1;
+  $('#resetPos').disabled = ![...subtreeOf(selected)].some(i => state.nodes[i].ox || state.nodes[i].oy);
   $('#delBranch').disabled = !p;
   $('#delKeep').disabled = !p && n.children.length !== 1;
 }
@@ -547,6 +621,10 @@ function move(dir) {
 }
 $('#moveR').onclick = () => move(-1);
 $('#moveL').onclick = () => move(1);
+$('#resetPos').onclick = () => {
+  snap(); subtreeOf(selected).forEach(i => { delete state.nodes[i].ox; delete state.nodes[i].oy; });
+  commit(); toast('عاد الفرع إلى مكانه');
+};
 
 let editSnap = false;
 $('#nameIn').addEventListener('focus', () => editSnap = true);
@@ -597,7 +675,16 @@ $('#confirmYes').onclick = () => {
 $('#titleIn').addEventListener('input', e => { state.title = e.target.value.trim() || 'شجرة العائلة'; save(); document.title = state.title; });
 $('#titleIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#undoBtn').onclick = undo;
-$('#flipBtn').onclick = () => { state.up = !state.up; save(); render(); fit(); };
+$('#flipBtn').onclick = () => {
+  state.up = !state.up;
+  Object.values(state.nodes).forEach(n => { if (n.oy) n.oy = -n.oy; });
+  save(); render(); fit();
+};
+$('#autoBtn').onclick = () => {
+  if (!hasOffsets(state)) return;
+  snap(); Object.values(state.nodes).forEach(n => { delete n.ox; delete n.oy; });
+  commit(); fit(); toast('أُعيد الترتيب التلقائي — يمكنك التراجع');
+};
 $('#backBtn').onclick = () => { location.hash = ''; };
 $('#search').addEventListener('input', () => {
   render();
@@ -628,7 +715,7 @@ function drawTree(s, o = {}) {
   ids.forEach(id => { const a = p[id];
     minX = Math.min(minX, a.x - NW / 2 - 8); maxX = Math.max(maxX, a.x + NW / 2 + 8);
     minY = Math.min(minY, a.y - NH / 2 - 10); maxY = Math.max(maxY, a.y + NH / 2 + 10); });
-  if (s.up) { maxY = Math.max(maxY, 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
+  if (s.up) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
   const pad = o.pad ?? 48, head = o.title ? 96 : 0;
   const W = Math.max(maxX - minX + pad * 2, o.title ? 520 : 0), H = maxY - minY + pad * 2 + head;
   const k = o.scale === 'auto' ? Math.min(2, Math.sqrt(48e6 / (W * H)), 14000 / W, 14000 / H)
@@ -648,8 +735,8 @@ function drawTree(s, o = {}) {
   }
   g.translate(pad - minX + (W - (maxX - minX + pad * 2)) / 2, pad + head - minY);
   if (s.up) {
-    g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x)));
+    g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y)));
   }
   g.strokeStyle = EX.bark; g.lineCap = 'round';
   ids.forEach(id => s.nodes[id].children.forEach(cid => { g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
