@@ -1121,7 +1121,8 @@ function drawTree(s, o = {}) {
     minX = Math.min(minX, a.x - NW * z / 2 - 8); maxX = Math.max(maxX, a.x + NW * z / 2 + 8);
     minY = Math.min(minY, a.y - NH * z / 2 - 10); maxY = Math.max(maxY, a.y + NH * z / 2 + 10); });
   if (hasTrunk(s)) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
-  const pad = o.pad ?? 48, head = o.title ? 96 : 0;
+  const hs = o.title ? Math.max(1, (maxX - minX) / 1300) : 1;          // title grows with big trees so it stays readable
+  const pad = o.pad ?? 48, head = o.title ? 96 * hs : 0;
   const W = Math.max(maxX - minX + pad * 2, o.title ? 520 : 0), H = maxY - minY + pad * 2 + head;
   const k = o.scale === 'auto' ? Math.min(2, Math.sqrt(48e6 / (W * H)), 14000 / W, 14000 / H)
           : o.scale ?? Math.min(o.fitW / W, o.fitH / H, 1);
@@ -1133,10 +1134,10 @@ function drawTree(s, o = {}) {
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl';
   if (o.title) {
     const st = statsOf(s);
-    g.fillStyle = EX.title; g.font = '700 32px "Reem Kufi", "IBM Plex Sans Arabic", sans-serif';
-    g.fillText(s.title, W / 2, pad + 18);
-    g.fillStyle = EX.muted; g.font = '400 16px "IBM Plex Sans Arabic", sans-serif';
-    g.fillText(`${s.author ? 'إعداد: ' + s.author + ' · ' : ''}${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56);
+    g.fillStyle = EX.title; g.font = `700 ${32 * hs}px "Reem Kufi", "IBM Plex Sans Arabic", sans-serif`;
+    g.fillText(s.title, W / 2, pad + 18 * hs);
+    g.fillStyle = EX.muted; g.font = `400 ${16 * hs}px "IBM Plex Sans Arabic", sans-serif`;
+    g.fillText(`${s.author ? 'إعداد: ' + s.author + ' · ' : ''}${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56 * hs);
   }
   const tX = pad - minX + (W - (maxX - minX + pad * 2)) / 2, tY = pad + head - minY;
   c.map = { k, tx: tX, ty: tY };
@@ -1208,7 +1209,7 @@ function updatePreview() {
   const namePt = 18 * ptPerPx, info = $('#pvInfo');
   const where = size === 'fit' ? 'صفحة واحدة بحجم الشجرة' : `ورقة ${size.toUpperCase()} ${land ? 'بالعرض' : 'بالطول'}`;
   info.textContent = `${where} · حجم الأسماء على الورق تقريبًا ${namePt.toFixed(namePt < 10 ? 1 : 0)} نقطة` +
-    (size !== 'fit' && namePt < 7 ? ' — صغيرة جدًا للقراءة؛ جرّب مقاسًا أكبر، أو رتّب الشجرة «متقاربة» لتصغر مساحتها.' : namePt < 9 && size !== 'fit' ? ' — مقروءة لكنها صغيرة.' : ' — واضحة.');
+    (size !== 'fit' && namePt < 7 ? ' — صغيرة جدًا للقراءة؛ اختر مقاسًا أكبر (A3 أو A2)، أو اطبع فرعًا واحدًا كشجرة مستقلة.' : namePt < 9 && size !== 'fit' ? ' — مقروءة لكنها صغيرة.' : ' — واضحة.');
   info.classList.toggle('warn', size !== 'fit' && namePt < 7);
 }
 $('#exportBtn').onclick = async () => {
