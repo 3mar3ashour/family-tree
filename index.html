@@ -346,7 +346,7 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
       <b>درجة التقارب</b>
       <input type="range" id="densIn" min="0" max="4" step="1" aria-label="درجة التقارب">
       <button id="densAuto" aria-pressed="true">تلقائي</button>
-      <div class="ends"><span>متباعدة وعريضة</span><small id="densOut"></small><span>متقاربة وأطول</span></div>
+      <div class="ends"><span>أوسع</span><small id="densOut"></small><span>ألمّ وأكثر تقاربًا</span></div>
     </div>
     <div class="row">
       <button id="stReset">↺ إلغاء التحريك اليدوي فقط</button>
@@ -607,11 +607,14 @@ function packAuto(s, side, tgt) {
 const packFor = s => { const st = styleOf(s); return packAuto(s, st === 'side', st === 'tree' ? 1.15 : 0); };
 /* "Gathered" crown: start from the packed layout, then let every leaf drift toward its father and toward the
    middle of the crown while leaves push each other apart. Sons always stay above their father. */
-const crownCache = new Map();
+const crownCache = new Map(), CROWN_G = [0.008, 0.013, 0.02, 0.028, 0.038];
+const crownLevel = s => Number.isInteger(s.density) ? Math.min(s.density, CROWN_G.length - 1) : 2;
 function crownItems(s) {
-  const base = packFor(s);
-  if (crownCache.has(base.sig)) return crownCache.get(base.sig);
-  const items = base.items, n = items.length, idx = {};
+  let sig = 'c' + crownLevel(s) + '|';
+  (function w(id) { const n = s.nodes[id]; sig += id + ':' + n.name + ':' + (n.size || 1) + '('; n.children.forEach(w); sig += ')'; })(s.rootId);
+  if (crownCache.has(sig)) return crownCache.get(sig);
+  const G = CROWN_G[crownLevel(s)];
+  const items = packLayout(s, false, 3, Infinity), n = items.length, idx = {};
   items.forEach((it, i) => idx[it.id] = i);
   const par = items.map(it => { const q = s.nodes[it.id].parent; return q ? idx[q] : -1; });
   const X = items.map(i => i.u), Y = items.map(i => i.v), A = items.map(i => i.a), L = items.map(i => i.l);
@@ -621,8 +624,8 @@ function crownItems(s) {
     let cx = 0, cy = 0; for (let i = 0; i < n; i++) if (par[i] >= 0) { cx += X[i]; cy += Y[i]; } cx /= n - 1; cy /= n - 1;
     for (let i = 0; i < n; i++) {
       const q = par[i]; if (q < 0) continue;
-      X[i] += ((X[q] - X[i]) * 0.035 + (cx - X[i]) * 0.014) * al;
-      Y[i] += (cy - Y[i]) * 0.012 * al;
+      X[i] += ((X[q] - X[i]) * 0.03 + (cx - X[i]) * G) * al;
+      Y[i] += ((Y[q] + 96 - Y[i]) * 0.03 + (cy - Y[i]) * G * 0.8) * al;
     }
     for (let pass = 0; pass < 2; pass++) {
       const grid = new Map(), key = (gx, gy) => gx * 100003 + gy;
@@ -647,7 +650,7 @@ function crownItems(s) {
   }
   const out = items.map((it, i) => ({ ...it, u: X[i] - X[0], v: Y[i] - Y[0] }));
   if (crownCache.size > 20) crownCache.clear();
-  crownCache.set(base.sig, out);
+  crownCache.set(sig, out);
   return out;
 }
 function layout(s, o = {}) {
@@ -1123,7 +1126,7 @@ function refreshDens() {
   const st = styleOf(state), ok = st === 'tree' || st === 'rows' || st === 'side', box = $('#densBox');
   box.style.opacity = ok ? 1 : .5; $('#densIn').disabled = !ok;
   if (!ok) { $('#densOut').textContent = 'متاحة في الأشكال الملمومة والمتقاربة'; $('#densAuto').disabled = true; return; }
-  const r = packFor(state), auto = !Number.isInteger(state.density);
+  const r = st === 'tree' ? { level: crownLevel(state), count: CROWN_G.length } : packFor(state), auto = !Number.isInteger(state.density);
   $('#densIn').max = r.count - 1; $('#densIn').value = r.level;
   $('#densAuto').disabled = false; $('#densAuto').setAttribute('aria-pressed', auto);
   $('#densAuto').textContent = auto ? '✓ تلقائي' : 'تلقائي';
