@@ -11,7 +11,7 @@
 /* Layout: two views. Home = grid of saved trees with thumbnails. Editor = full-screen canvas of leaves, slim toolbar, editing panel docked right (bottom sheet on phones) */
 :root{
   --bg:#EDF2EA; --surface:#FFFFFF; --surface-2:#F5F8F3; --ink:#1D291C; --muted:#5D6B5A; --line:#D2DCCD;
-  --leaf:#86C46F; --leaf-2:#5EA64C; --leaf-ink:#132310; --vein:#3F7F33; --bark:#7A5334; --ground:#CFD9C8;
+  --leaf:#86C46F; --leaf-2:#5EA64C; --leaf-ink:#132310; --vein:#3F7F33; --bark:#7A5334; --ground:#CFD9C8; --canopy:#DDEBD3;
   --accent:#C77A22; --match:#E9B940; --danger:#B3402F;
   --f-display:"Reem Kufi","IBM Plex Sans Arabic",system-ui,sans-serif;
   --f-body:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
@@ -20,11 +20,11 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0F1510; --surface:#172018; --surface-2:#1C261D; --ink:#E3ECDF; --muted:#9BA997; --line:#2A362A;
-  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024;
+  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024; --canopy:#1A271B;
   --accent:#EBA84D; --match:#E9C04F; --danger:#E06B57; color-scheme:dark }}
 :root[data-theme="dark"]{
   --bg:#0F1510; --surface:#172018; --surface-2:#1C261D; --ink:#E3ECDF; --muted:#9BA997; --line:#2A362A;
-  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024;
+  --leaf:#5F9F4D; --leaf-2:#467F37; --leaf-ink:#0B1608; --vein:#2F6326; --bark:#A07752; --ground:#243024; --canopy:#1A271B;
   --accent:#EBA84D; --match:#E9C04F; --danger:#E06B57; color-scheme:dark }
 
 html{height:100%;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -106,6 +106,7 @@ textarea{resize:vertical}
 .branch{fill:none;stroke:var(--bs,var(--bark));stroke-linecap:round}
 .trunk{fill:var(--bark)}
 .groundline{fill:var(--ground)}
+.canopy{fill:var(--canopy)}
 .node{cursor:grab}
 #svg.dragging,#svg.dragging .node{cursor:grabbing}
 .node.lift .leaf{filter:drop-shadow(0 6px 8px rgb(0 0 0 / .28))}
@@ -468,7 +469,8 @@ function normalize(o) {
 /* ---------- geometry (shared by screen and export) ---------- */
 const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY, LH = 36, SZ_MIN = 0.6, SZ_MAX = 3;
 const STYLES = {
-  tree:   { name: 'متقاربة (الأوضح)', desc: 'كل فرع قريب من أصله، والإخوة الذين ليس لهم أبناء يتجمعون عنقودًا فوق أبيهم' },
+  tree:   { name: 'شجرة ملمومة (الأوضح)', desc: 'تاج مستدير ملموم كالشجرة الحقيقية، وكل فرع قريب من أصله' },
+  rows:   { name: 'متقاربة بصفوف', desc: 'كل جيل في صف، والإخوة الذين ليس لهم أبناء يتجمعون عنقودًا فوق أبيهم' },
   side:   { name: 'أفقية متقاربة',    desc: 'الجد يمينًا والأجيال إلى اليسار، بنفس التقارب' },
   wide:   { name: 'متباعدة',          desc: 'كل ورقة في عمود مستقل — تتسع كثيرًا مع العائلات الكبيرة' },
   fan:    { name: 'مروحة',            desc: 'الفروع تنفتح كتاج الشجرة في نصف دائرة' },
@@ -492,7 +494,7 @@ function colorsOf(s) {
   (function walk(id, inh) { const n = s.nodes[id], c = n.color || inh; out[id] = c || null; n.children.forEach(k => walk(k, c)); })(s.rootId, null);
   return out;
 }
-const hasTrunk = s => s.up && ['tree', 'wide', 'fan'].includes(styleOf(s));
+const hasTrunk = s => s.up && ['tree', 'rows', 'wide', 'fan'].includes(styleOf(s));
 /* Compact layout: each subtree is packed against its neighbours by its real outline (contour), childless
    brothers form a small cluster above their father, and on large trees the deeper branches stack their sons
    up along the branch. packAuto tries these from roomiest to tightest and keeps the one whose shape best
@@ -571,9 +573,9 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false) {
 /* the compaction ladder, from roomiest to tightest; auto picks the first that fits the target shape */
 function packLevels(maxD) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= 1; D--) L.push([3, D, true], [3, D, false]); return L; }
 const packCache = new Map();
-function packAuto(s, side) {
-  const target = side ? 1 / 1.5 : 1.5;
-  let maxD = 0, sig = (side ? 'h' : 'v') + (s.density ?? 'a') + '|';
+function packAuto(s, side, tgt) {
+  const target = tgt || (side ? 1 / 1.5 : 1.5);
+  let maxD = 0, sig = (side ? 'h' : 'v') + target.toFixed(2) + (s.density ?? 'a') + '|';
   (function w(id, d) { const n = s.nodes[id]; maxD = Math.max(maxD, d); sig += id + ':' + n.name + ':' + (n.size || 1) + '(';
     n.children.forEach(c => w(c, d + 1)); sig += ')'; })(s.rootId, 0);
   if (packCache.has(sig)) return packCache.get(sig);
@@ -598,8 +600,55 @@ function packAuto(s, side) {
   }
   res.count = levels.length;
   if (packCache.size > 30) packCache.clear();
+  res.sig = sig;
   packCache.set(sig, res);
   return res;
+}
+const packFor = s => { const st = styleOf(s); return packAuto(s, st === 'side', st === 'tree' ? 1.15 : 0); };
+/* "Gathered" crown: start from the packed layout, then let every leaf drift toward its father and toward the
+   middle of the crown while leaves push each other apart. Sons always stay above their father. */
+const crownCache = new Map();
+function crownItems(s) {
+  const base = packFor(s);
+  if (crownCache.has(base.sig)) return crownCache.get(base.sig);
+  const items = base.items, n = items.length, idx = {};
+  items.forEach((it, i) => idx[it.id] = i);
+  const par = items.map(it => { const q = s.nodes[it.id].parent; return q ? idx[q] : -1; });
+  const X = items.map(i => i.u), Y = items.map(i => i.v), A = items.map(i => i.a), L = items.map(i => i.l);
+  const PAD = 10, MINUP = 50, CELL = 180, N = n < 4 ? 0 : Math.min(320, 120 + n);
+  for (let k = 0; k < N; k++) {
+    const al = 1 - k / N;
+    let cx = 0, cy = 0; for (let i = 0; i < n; i++) if (par[i] >= 0) { cx += X[i]; cy += Y[i]; } cx /= n - 1; cy /= n - 1;
+    for (let i = 0; i < n; i++) {
+      const q = par[i]; if (q < 0) continue;
+      X[i] += ((X[q] - X[i]) * 0.035 + (cx - X[i]) * 0.014) * al;
+      Y[i] += (cy - Y[i]) * 0.012 * al;
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const grid = new Map(), key = (gx, gy) => gx * 100003 + gy;
+      for (let i = 0; i < n; i++) { const kk = key(Math.floor(X[i] / CELL), Math.floor(Y[i] / CELL)); (grid.get(kk) || grid.set(kk, []).get(kk)).push(i); }
+      for (let i = 0; i < n; i++) {
+        const gx = Math.floor(X[i] / CELL), gy = Math.floor(Y[i] / CELL);
+        for (let ax = -1; ax <= 1; ax++) for (let ay = -1; ay <= 1; ay++) {
+          const cell = grid.get(key(gx + ax, gy + ay)); if (!cell) continue;
+          for (const j of cell) {
+            if (j <= i) continue;
+            const dx = X[j] - X[i], dy = Y[j] - Y[i];
+            const ox = (A[i] + A[j]) / 2 + PAD - Math.abs(dx), oy = (L[i] + L[j]) / 2 + PAD * 0.4 - Math.abs(dy);
+            if (ox <= 0 || oy <= 0) continue;
+            const wi = par[i] < 0 ? 0 : par[j] < 0 ? 1 : 0.5, wj = 1 - wi;
+            if (ox < oy * 1.4) { const sg = dx > 0 || (dx === 0 && i < j) ? 1 : -1; X[i] -= sg * ox * wi; X[j] += sg * ox * wj; }
+            else { const sg = dy > 0 ? 1 : -1; Y[i] -= sg * oy * wi; Y[j] += sg * oy * wj; }
+          }
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) { const q = par[i]; if (q >= 0 && Y[i] < Y[q] + MINUP) Y[i] = Y[q] + MINUP; }
+  }
+  const out = items.map((it, i) => ({ ...it, u: X[i] - X[0], v: Y[i] - Y[0] }));
+  if (crownCache.size > 20) crownCache.clear();
+  crownCache.set(base.sig, out);
+  return out;
 }
 function layout(s, o = {}) {
   const st = o.style || styleOf(s), side = st === 'side', polar = st === 'fan' || st === 'radial';
@@ -615,7 +664,9 @@ function layout(s, o = {}) {
     p[id] = { t, d };
   })(s.rootId, 0);
   const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
-  if (st === 'tree' || side) {
+  if (st === 'tree') {
+    for (const it of crownItems(s)) { const q = p[it.id]; q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
+  } else if (st === 'rows' || side) {
     for (const it of packAuto(s, side).items) {
       const q = p[it.id];
       if (side) { q.y = it.u; q.x = sy * it.v; q.k = 'h'; } else { q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
@@ -663,7 +714,9 @@ function branchD(a, b) {
   }
   const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`;
 }
-const branchW = d => Math.max(2, 9 - d * 0.9);
+const branchW = cnt => Math.min(20, 1.8 + 1.35 * Math.sqrt(cnt));   // thick near the trunk, thin at the twigs
+function subCounts(s) { const c = {}; (function w(id) { let t = 1; s.nodes[id].children.forEach(k => t += w(k)); return c[id] = t; })(s.rootId); return c; }
+const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 50) + 34; };
 const trunkD = (x, y = 0) => `M${x-15},${y+8} C${x-13},${y+58} ${x-18},${y+92} ${x-44},${y+118} L${x+44},${y+118} C${x+18},${y+92} ${x+13},${y+58} ${x+15},${y+8} Z`;
 const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
 
@@ -694,11 +747,15 @@ function render() {
     const { x, y } = pos[state.rootId];
     extra = `<ellipse class="groundline" cx="${x}" cy="${y + 118}" rx="130" ry="9"/><path class="trunk" d="${trunkD(x, y)}"/>`;
   }
-  const col = colorsOf(state), grads = new Set();
+  const col = colorsOf(state), grads = new Set(), cnt = subCounts(state);
+  if (styleOf(state) === 'tree' && Object.keys(pos).length > 2) {
+    let cc = ''; for (const id in pos) if (id !== state.rootId) cc += `<circle cx="${pos[id].x.toFixed(1)}" cy="${pos[id].y.toFixed(1)}" r="${canopyR(state, id).toFixed(0)}"/>`;
+    extra = `<g class="canopy">${cc}</g>` + extra;
+  }
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
     n.children.forEach(c => { const bc = col[c] ? ` style="--bs:${shades(col[c]).branch}"` : '';
-      edges += `<path class="branch"${bc} stroke-width="${branchW(a.d).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
+      edges += `<path class="branch"${bc} stroke-width="${branchW(cnt[c]).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
     const lc = col[id], sh = lc && shades(lc); if (lc) grads.add(lc);
     const vars = lc ? ` style="--lf:url(#lg${lc.slice(1)});--ls:${sh.stroke};--lv:${sh.vein};--li:${sh.ink}"` : '';
     const { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
@@ -1063,10 +1120,10 @@ async function openStyles() {
 }
 $('#styleBtn').onclick = openStyles;
 function refreshDens() {
-  const st = styleOf(state), ok = st === 'tree' || st === 'side', box = $('#densBox');
+  const st = styleOf(state), ok = st === 'tree' || st === 'rows' || st === 'side', box = $('#densBox');
   box.style.opacity = ok ? 1 : .5; $('#densIn').disabled = !ok;
-  if (!ok) { $('#densOut').textContent = 'متاحة في الشكلين المتقاربين'; $('#densAuto').disabled = true; return; }
-  const r = packAuto(state, st === 'side'), auto = !Number.isInteger(state.density);
+  if (!ok) { $('#densOut').textContent = 'متاحة في الأشكال الملمومة والمتقاربة'; $('#densAuto').disabled = true; return; }
+  const r = packFor(state), auto = !Number.isInteger(state.density);
   $('#densIn').max = r.count - 1; $('#densIn').value = r.level;
   $('#densAuto').disabled = false; $('#densAuto').setAttribute('aria-pressed', auto);
   $('#densAuto').textContent = auto ? '✓ تلقائي' : 'تلقائي';
@@ -1113,13 +1170,14 @@ $('#bkImport').onclick = () => {
 };
 
 /* ---------- export: PNG / PDF / file ---------- */
-const EX = { bg:'#F4F8F1', leaf:'#86C46F', leaf2:'#5EA64C', ink:'#132310', vein:'#3F7F33', bark:'#7A5334', ground:'#CFD9C8', title:'#1D291C', muted:'#5D6B5A' };
+const EX = { canopy:'#E1EDD8', bg:'#F4F8F1', leaf:'#86C46F', leaf2:'#5EA64C', ink:'#132310', vein:'#3F7F33', bark:'#7A5334', ground:'#CFD9C8', title:'#1D291C', muted:'#5D6B5A' };
 function drawTree(s, o = {}) {
   const p = layout(s, { noOff: o.noOff }), ids = Object.keys(p), r = p[s.rootId];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   ids.forEach(id => { const a = p[id], z = sizeOf(s.nodes[id]);
     minX = Math.min(minX, a.x - NW * z / 2 - 8); maxX = Math.max(maxX, a.x + NW * z / 2 + 8);
-    minY = Math.min(minY, a.y - NH * z / 2 - 10); maxY = Math.max(maxY, a.y + NH * z / 2 + 10); });
+    minY = Math.min(minY, a.y - NH * z / 2 - 10); maxY = Math.max(maxY, a.y + NH * z / 2 + 10);
+    if (styleOf(s) === 'tree' && id !== s.rootId) { const cr = canopyR(s, id); minX = Math.min(minX, a.x - cr); maxX = Math.max(maxX, a.x + cr); minY = Math.min(minY, a.y - cr); maxY = Math.max(maxY, a.y + cr); } });
   if (hasTrunk(s)) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
   const hs = o.title ? Math.max(1, (maxX - minX) / 1300) : 1;          // title grows with big trees so it stays readable
   const pad = o.pad ?? 48, head = o.title ? 96 * hs : 0;
@@ -1146,10 +1204,14 @@ function drawTree(s, o = {}) {
     g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y)));
   }
-  const col = colorsOf(s); g.lineCap = 'round';
+  const col = colorsOf(s), cnt = subCounts(s); g.lineCap = 'round';
+  if (styleOf(s) === 'tree' && ids.length > 2) {
+    g.fillStyle = EX.canopy;
+    ids.forEach(id => { if (id === s.rootId) return; g.beginPath(); g.arc(p[id].x, p[id].y, canopyR(s, id), 0, Math.PI * 2); g.fill(); });
+  }
   ids.forEach(id => s.nodes[id].children.forEach(cid => {
     g.strokeStyle = col[cid] ? shades(col[cid]).branch : EX.bark;
-    g.lineWidth = branchW(p[id].d); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
+    g.lineWidth = branchW(cnt[cid]); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
   ids.forEach(id => {
     const a = p[id], n = s.nodes[id], { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
     g.save(); g.translate(a.x, a.y);
