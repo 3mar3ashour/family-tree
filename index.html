@@ -58,6 +58,21 @@ textarea{resize:vertical}
 .stats{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #search{width:170px;padding:7px 10px}
+#authorIn{border:0;background:transparent;padding:2px 4px;font-size:13px;color:var(--muted);width:170px;min-width:0;border-radius:6px}
+#authorIn:hover,#authorIn:focus{background:var(--surface-2);color:var(--ink)}
+.saved{color:var(--leaf-2);font-size:12.5px;white-space:nowrap;transition:opacity .4s}
+#mini{position:absolute;inset-block-end:60px;inset-inline-end:max(16px,env(safe-area-inset-left,0px));width:230px;height:156px;z-index:3;
+  background:#F4F8F1;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px rgb(0 0 0 / .16);overflow:hidden}
+#mini canvas{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+#mini .mini-lbl{position:absolute;inset-block-start:4px;inset-inline-start:8px;font-size:11px;color:#5D6B5A;pointer-events:none}
+.zoom #miniBtn[aria-pressed="true"]{background:var(--surface-2);border-color:var(--accent)}
+.pv{display:grid;place-items:center;background:var(--surface-2);border-radius:12px;padding:14px;min-height:260px}
+.page{background:#fff;box-shadow:0 2px 10px rgb(0 0 0 / .18);display:grid;place-items:center;overflow:hidden;max-width:100%}
+.page img{max-width:100%;max-height:100%;display:block}
+.pvinfo{font-size:13px;color:var(--muted);line-height:1.6}
+.pvinfo.warn{color:var(--danger)}
+.exrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+@media (max-width:720px){#mini{display:none}}
 .filebtn{position:relative;overflow:hidden;display:inline-flex}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;padding:0}
 
@@ -195,15 +210,17 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
   <div class="brand">
     <button id="backBtn" title="العودة إلى كل الأشجار">→ أشجاري</button>
     <input id="titleIn" aria-label="اسم الشجرة" maxlength="60">
+    <input id="authorIn" aria-label="اسم معد الشجرة" placeholder="✎ اسم معد الشجرة" maxlength="60">
     <span class="stats" id="stats"></span>
+    <span class="saved" id="saved" aria-live="polite"></span>
   </div>
   <div class="tools">
     <input id="search" type="search" placeholder="ابحث عن اسم…" aria-label="بحث">
     <button id="undoBtn" title="تراجع (Ctrl+Z)" disabled>↶ تراجع</button>
     <button id="flipBtn" title="الجذر أسفل أو أعلى">⇅ قلب الاتجاه</button>
     <button id="styleBtn" title="اختر شكلًا لترتيب الشجرة تلقائيًا">✦ تنسيق تلقائي</button>
-    <button id="backupBtn">نسخة نصية</button>
-    <button id="exportBtn" class="primary">تصدير صورة / PDF</button>
+    <button id="saveBtn" title="الحفظ تلقائي في المتصفح؛ هذا الزر ينزّل نسخة من ملف الشجرة على جهازك">💾 حفظ نسخة</button>
+    <button id="exportBtn" class="primary">معاينة وطباعة / تصدير</button>
   </div>
 </header>
 
@@ -226,7 +243,9 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
   </svg>
   <p class="tip">اضغط على ورقة لتعديلها · اسحب الورقة لتحريك فرعها · أفلتها على اسم آخر لنقلها تحته · اسحب الخلفية للتنقل</p>
   <p class="drophint" id="dropHint" hidden></p>
+  <div id="mini" hidden><span class="mini-lbl">معاينة الشجرة كاملة</span><canvas id="miniC" aria-label="معاينة مصغرة للشجرة — اضغط للانتقال"></canvas></div>
   <div class="zoom">
+    <button id="miniBtn" aria-pressed="false" title="إظهار أو إخفاء المعاينة المصغرة">🗺 معاينة</button>
     <button id="zin" aria-label="تكبير">+</button>
     <button id="zout" aria-label="تصغير">−</button>
     <button id="fitBtn">ملاءمة</button>
@@ -288,21 +307,28 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 </main>
 
 <div class="modal" id="exportModal" hidden>
-  <div class="card" role="dialog" aria-labelledby="exTitle">
-    <h2 id="exTitle">تصدير الشجرة</h2>
-    <p>يُحفظ الملف بخلفية فاتحة، واسم الشجرة مكتوب في أعلاه.</p>
+  <div class="card" role="dialog" aria-labelledby="exTitle" style="width:min(760px,100%)">
+    <h2 id="exTitle">معاينة قبل الطباعة</h2>
+    <div class="pv"><div class="page" id="pvPage"><img id="pvImg" alt="معاينة الصفحة كما ستُطبع"></div></div>
+    <p class="pvinfo" id="pvInfo"></p>
+    <div class="exrow">
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <label for="pdfSize">مقاس الورق</label>
+        <select id="pdfSize">
+          <option value="a4">A4</option>
+          <option value="a3">A3</option>
+          <option value="a2">A2</option>
+          <option value="fit">بحجم الشجرة (لملف PDF يُكبَّر على الشاشة)</option>
+        </select>
+      </div>
+      <button class="primary" id="exPrint">🖨 طباعة</button>
+    </div>
     <div class="exopts">
+      <button class="excard" id="exPdf"><b>ملف PDF</b><span>بنفس المقاس الظاهر في المعاينة</span></button>
       <button class="excard" id="exPng"><b>صورة PNG</b><span>للمشاركة في واتساب ووسائل التواصل</span></button>
-      <button class="excard" id="exPdf"><b>ملف PDF</b><span>للطباعة أو الإرسال</span></button>
       <button class="excard" id="exJson"><b>ملف الشجرة</b><span>نسخة تُفتح هنا لاحقًا لمواصلة التعديل</span></button>
     </div>
-    <label for="pdfSize">مقاس صفحة PDF</label>
-    <select id="pdfSize">
-      <option value="a4">A4</option>
-      <option value="a3">A3</option>
-      <option value="fit">بحجم الشجرة (أوضح عند التكبير)</option>
-    </select>
-    <div class="row"><button id="exClose">إغلاق</button></div>
+    <div class="row"><button id="exClose">إغلاق</button><button id="backupBtn">نسخة نصية…</button></div>
   </div>
 </div>
 
@@ -338,6 +364,8 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
     <input id="npRoot" placeholder="مثال: بن كراك" maxlength="40">
     <label for="npName">اسم الشجرة (اختياري)</label>
     <input id="npName" placeholder="مثال: شجرة عائلة بن كراك" maxlength="60">
+    <label for="npAuthor">اسم معد الشجرة</label>
+    <input id="npAuthor" placeholder="اسمك" maxlength="60">
     <div class="row">
       <button class="primary" id="npYes">إنشاء</button>
       <button id="npNo">إلغاء</button>
@@ -382,7 +410,7 @@ function writeProj(id, s) {
   const st = statsOf(s);
   let e = index.find(x => x.id === id);
   if (!e) { e = { id }; index.push(e); }
-  Object.assign(e, { title: s.title, count: st.count, gens: st.gens, updated: Date.now() });
+  Object.assign(e, { title: s.title, author: s.author || '', count: st.count, gens: st.gens, updated: Date.now() });
   saveIndex();
   if (!ok && !warned) { warned = true; toast('المتصفح لا يسمح بالحفظ الدائم هنا — نزّل ملف الشجرة قبل الإغلاق'); }
 }
@@ -401,9 +429,9 @@ function seed() {
   });
   return { v: 2, title: 'شجرة عائلة بن كراك', rootId, nodes, up: true };
 }
-function blankTree(root, title) {
+function blankTree(root, title, author) {
   const id = uid(), name = root || 'الجد الأعلى';
-  return { v: 2, title: title || 'شجرة عائلة ' + name, rootId: id, nodes: { [id]: { id, name, note: '', parent: null, children: [] } }, up: true };
+  return { v: 2, title: title || 'شجرة عائلة ' + name, ...(author ? { author } : {}), rootId: id, nodes: { [id]: { id, name, note: '', parent: null, children: [] } }, up: true };
 }
 function normalize(o) {
   if (!o || typeof o !== 'object' || !o.nodes || !o.rootId || !o.nodes[o.rootId]) throw new Error('bad');
@@ -422,17 +450,18 @@ function normalize(o) {
     n.children = n.children.filter(c => !seen.has(c)); n.children.forEach(c => walk(c, id)); })(o.rootId, null);
   const out = { v: 2, title: String(o.title || 'شجرة العائلة').slice(0, 60), rootId: o.rootId, nodes: keep, up: o.up !== false };
   if (STYLES[o.style] && o.style !== 'tree') out.style = o.style;
+  const au = String(o.author ?? '').trim().slice(0, 60); if (au) out.author = au;
   return out;
 }
 
 /* ---------- geometry (shared by screen and export) ---------- */
 const NW = 150, GX = 16, NH = 54, GY = 64, STEP = NH + GY, LH = 36, SZ_MIN = 0.6, SZ_MAX = 3;
 const STYLES = {
-  tree:    { name: 'شجرة',    desc: 'الجد في الجذع والأبناء فوقه جيلًا بعد جيل' },
-  compact: { name: 'متراصّة', desc: 'مثل الشجرة بمسافات أقل، للأشجار الكبيرة' },
-  fan:     { name: 'مروحة',   desc: 'الفروع تنفتح كتاج الشجرة في نصف دائرة' },
-  radial:  { name: 'دائرية',  desc: 'الجد في المركز والأجيال حلقات حوله' },
-  side:    { name: 'أفقية',   desc: 'الجد يمينًا والأجيال تمتد إلى اليسار' }
+  tree:   { name: 'متقاربة (الأوضح)', desc: 'كل فرع قريب من أصله، والإخوة الذين ليس لهم أبناء يتجمعون عنقودًا فوق أبيهم' },
+  side:   { name: 'أفقية متقاربة',    desc: 'الجد يمينًا والأجيال إلى اليسار، بنفس التقارب' },
+  wide:   { name: 'متباعدة',          desc: 'كل ورقة في عمود مستقل — تتسع كثيرًا مع العائلات الكبيرة' },
+  fan:    { name: 'مروحة',            desc: 'الفروع تنفتح كتاج الشجرة في نصف دائرة' },
+  radial: { name: 'دائرية',           desc: 'الجد في المركز والأجيال حلقات حوله' }
 };
 const styleOf = s => STYLES[s.style] ? s.style : 'tree';
 const sizeOf = n => Math.max(SZ_MIN, Math.min(SZ_MAX, +n.size || 1));
@@ -452,12 +481,65 @@ function colorsOf(s) {
   (function walk(id, inh) { const n = s.nodes[id], c = n.color || inh; out[id] = c || null; n.children.forEach(k => walk(k, c)); })(s.rootId, null);
   return out;
 }
-const hasTrunk = s => s.up && ['tree', 'compact', 'fan'].includes(styleOf(s));
+const hasTrunk = s => s.up && ['tree', 'wide', 'fan'].includes(styleOf(s));
+/* Compact layout: each subtree is packed against its neighbours by its real outline (contour) row by row,
+   so a short branch tucks in beside a tall one, and three or more childless siblings form a small cluster
+   above their father instead of a long row. u = across the generations, v = away from the root. */
+function packLayout(s, side) {
+  const GAP = side ? 8 : 14, STEPV = side ? NW + 44 : STEP, B = side ? 40 : 30;
+  const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w, l: h * 1.55 }; };
+  function contour(items) {
+    const lo = {}, hi = {};
+    for (const it of items) {
+      const b0 = Math.floor((it.v - it.l / 2) / B), b1 = Math.floor((it.v + it.l / 2) / B), l = it.u - it.a / 2, r = it.u + it.a / 2;
+      for (let b = b0; b <= b1; b++) { if (!(b in lo) || l < lo[b]) lo[b] = l; if (!(b in hi) || r > hi[b]) hi[b] = r; }
+    }
+    return { lo, hi };
+  }
+  const single = id => ({ items: [{ id, u: 0, v: 0, ...box(id) }], anchor: 0 });
+  function cluster(ids) {
+    const m = ids.length, cols = m <= 4 ? 2 : m <= 9 ? 3 : 4, bs = ids.map(box);
+    const ca = Math.max(...bs.map(b => b.a)) + GAP, cl = side ? Math.max(...bs.map(b => b.l)) + 24 : 62;
+    return { anchor: 0, items: ids.map((id, i) => {
+      const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, m - r * cols);
+      return { id, u: (c - (inRow - 1) / 2) * ca, v: r * cl, ...bs[i] };
+    }) };
+  }
+  function place(id) {
+    const n = s.nodes[id], leafKids = n.children.filter(k => !s.nodes[k].children.length), grouped = leafKids.length >= 3;
+    const units = []; let gDone = false;
+    for (const k of n.children) {
+      if (grouped && !s.nodes[k].children.length) { if (!gDone) { gDone = true; units.push(cluster(leafKids)); } continue; }
+      units.push(s.nodes[k].children.length ? place(k) : single(k));
+    }
+    const me = { id, u: 0, v: 0, ...box(id) };
+    if (!units.length) return { items: [me], anchor: 0 };
+    const acc = { lo: {}, hi: {} }, placed = [], anchors = [];
+    units.forEach((un, i) => {
+      const uc = contour(un.items);
+      let U = 0;
+      if (i) {
+        U = -Infinity;
+        for (const b in uc.lo) if (b in acc.hi) U = Math.max(U, acc.hi[b] + GAP - uc.lo[b]);
+        if (U === -Infinity) U = Math.max(...Object.values(acc.hi)) + GAP - Math.min(...Object.values(uc.lo));
+        U = Math.max(U, anchors[i - 1] + 20);            // keep siblings in their order
+      }
+      const shifted = un.items.map(it => ({ ...it, u: it.u + U }));
+      const sc = contour(shifted);
+      for (const b in sc.lo) { if (!(b in acc.lo) || sc.lo[b] < acc.lo[b]) acc.lo[b] = sc.lo[b]; if (!(b in acc.hi) || sc.hi[b] > acc.hi[b]) acc.hi[b] = sc.hi[b]; }
+      shifted.forEach(it => placed.push({ ...it, v: it.v + STEPV }));
+      anchors.push(un.anchor + U);
+    });
+    const pu = (anchors[0] + anchors[anchors.length - 1]) / 2;
+    return { items: [me, ...placed.map(it => ({ ...it, u: it.u - pu }))], anchor: 0 };
+  }
+  return place(s.rootId).items;
+}
 function layout(s, o = {}) {
   const st = o.style || styleOf(s), side = st === 'side', polar = st === 'fan' || st === 'radial';
-  const gx = st === 'compact' ? 4 : GX, step = st === 'compact' ? 94 : STEP;
+  const gx = GX, step = STEP;
   const p = {}; let cursor = 0, maxD = 0;
-  const slot = n => side ? NH * Math.max(1, sizeOf(n)) + 14 : NW * Math.max(1, sizeOf(n)) + gx;
+  const slot = n => NW * Math.max(1, sizeOf(n)) + gx;
   (function walk(id, d) {
     const n = s.nodes[id]; maxD = Math.max(maxD, d);
     n.children.forEach(c => walk(c, d + 1));
@@ -467,7 +549,12 @@ function layout(s, o = {}) {
     p[id] = { t, d };
   })(s.rootId, 0);
   const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
-  if (polar) {
+  if (st === 'tree' || side) {
+    for (const it of packLayout(s, side)) {
+      const q = p[it.id];
+      if (side) { q.y = it.u; q.x = sy * it.v; q.k = 'h'; } else { q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
+    }
+  } else if (polar) {
     const span = st === 'fan' ? Math.PI - 0.36 : Math.PI * 2, a0 = st === 'fan' ? -0.18 : -Math.PI / 2;
     const R = Math.max(st === 'fan' ? 150 : 160, total / (span * Math.max(1, maxD)) * (st === 'radial' ? 1.05 : 1));
     for (const id in p) {
@@ -478,8 +565,6 @@ function layout(s, o = {}) {
     }
     // root has no angle of its own; branches leave it toward each child
     p[s.rootId].ang = null;
-  } else if (side) {
-    for (const id in p) { const q = p[id]; q.y = q.t; q.x = sy * q.d * (NW + 56); q.k = 'h'; }
   } else {
     for (const id in p) { const q = p[id]; q.x = -q.t; q.y = sy * q.d * step; q.k = 'v'; }
   }
@@ -489,7 +574,11 @@ function layout(s, o = {}) {
   })(s.rootId, 0, 0);
   return p;
 }
-function statsOf(s) { const v = Object.values(layout(s)); return { count: v.length, gens: Math.max(...v.map(x => x.d)) + 1 }; }
+function statsOf(s) {
+  let count = 0, gens = 0;
+  (function w(id, d) { count++; gens = Math.max(gens, d + 1); s.nodes[id].children.forEach(c => w(c, d + 1)); })(s.rootId, 0);
+  return { count, gens };
+}
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
 const leafRot = id => hash(id) % 2 ? -6 : 6;
 function leafSize(name, k = 1) {
@@ -523,7 +612,12 @@ function undo() {
   $('#undoBtn').disabled = !hist.length;
   commit(); toast('تم التراجع');
 }
-function save() { if (curId) writeProj(curId, state); }
+let savedT;
+function save() {
+  if (!curId) return; writeProj(curId, state);
+  const el = $('#saved'); el.textContent = '✓ حُفظ تلقائيًا'; el.style.opacity = 1;
+  clearTimeout(savedT); savedT = setTimeout(() => el.style.opacity = .55, 1500);
+}
 function commit() { save(); render(); refreshPanel(); }
 
 function render() {
@@ -556,12 +650,55 @@ function render() {
   const st = statsOf(state);
   $('#stats').textContent = `${st.count} فردًا · ${st.gens} أجيال`;
   if (document.activeElement !== $('#titleIn')) $('#titleIn').value = state.title;
+  if (document.activeElement !== $('#authorIn')) $('#authorIn').value = state.author || '';
+  queueMini();
   document.title = state.title;
 }
 
 /* ---------- view (pan / zoom) ---------- */
 const view = { x: 0, y: 0, k: 1 };
-function applyView() { world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); }
+function applyView() { world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); drawMini(); }
+/* ---------- live overview (minimap) ---------- */
+const mini = { img: null, t: 0 };
+const miniOn = () => !$('#mini').hidden;
+function queueMini() { if (!miniOn()) return; clearTimeout(mini.t); mini.t = setTimeout(buildMini, mini.img ? 160 : 0); }
+function buildMini() {
+  if (!state || !miniOn()) return;
+  const c = $('#miniC'), dpr = Math.min(2, devicePixelRatio || 1), W = c.clientWidth * dpr, H = c.clientHeight * dpr;
+  if (!W) return;
+  c.width = W; c.height = H;
+  mini.img = drawTree(state, { fitW: W, fitH: H - 14 * dpr, pad: 24 });
+  mini.ox = (W - mini.img.width) / 2; mini.oy = 14 * dpr + (H - 14 * dpr - mini.img.height) / 2; mini.dpr = dpr;
+  drawMini();
+}
+function drawMini() {
+  if (!mini.img || !miniOn()) return;
+  const c = $('#miniC'), g = c.getContext('2d'), m = mini.img.map, r = svg.getBoundingClientRect();
+  g.fillStyle = EX.bg; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(mini.img, mini.ox, mini.oy);
+  const tx = x => mini.ox + (x + m.tx) * m.k, ty = y => mini.oy + (y + m.ty) * m.k;
+  const x0 = tx(-view.x / view.k), y0 = ty(-view.y / view.k), x1 = tx((r.width - view.x) / view.k), y1 = ty((r.height - view.y) / view.k);
+  g.fillStyle = 'rgba(199,122,34,.12)'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  g.strokeStyle = '#C77A22'; g.lineWidth = 2 * mini.dpr; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+}
+function miniJump(e) {
+  if (!mini.img) return;
+  const c = $('#miniC'), b = c.getBoundingClientRect(), m = mini.img.map, r = svg.getBoundingClientRect();
+  const wx = ((e.clientX - b.left) * mini.dpr - mini.ox) / m.k - m.tx, wy = ((e.clientY - b.top) * mini.dpr - mini.oy) / m.k - m.ty;
+  view.x = r.width / 2 - wx * view.k; view.y = r.height / 2 - wy * view.k; applyView();
+}
+let miniDrag = false;
+$('#miniC').addEventListener('pointerdown', e => { miniDrag = true; $('#miniC').setPointerCapture(e.pointerId); miniJump(e); });
+$('#miniC').addEventListener('pointermove', e => { if (miniDrag) miniJump(e); });
+$('#miniC').addEventListener('pointerup', () => miniDrag = false);
+$('#miniC').addEventListener('pointercancel', () => miniDrag = false);
+function setMini(on) {
+  $('#mini').hidden = !on; $('#miniBtn').setAttribute('aria-pressed', on);
+  try { localStorage.setItem('ft-mini', on ? '1' : '0'); } catch {}
+  if (on) buildMini();
+}
+$('#miniBtn').onclick = () => setMini($('#mini').hidden);
+addEventListener('resize', () => { if (miniOn()) buildMini(); });
 function freeArea() {
   const r = svg.getBoundingClientRect();
   const wide = innerWidth > 720 && !panel.hidden;
@@ -831,6 +968,11 @@ $('#confirmYes').onclick = () => {
 /* ---------- editor toolbar ---------- */
 $('#titleIn').addEventListener('input', e => { state.title = e.target.value.trim() || 'شجرة العائلة'; save(); document.title = state.title; });
 $('#titleIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('#authorIn').addEventListener('input', e => {
+  const v = e.target.value.trim(); if (v) state.author = v; else delete state.author; save();
+  try { if (v) localStorage.setItem('ft-author', v); } catch {}
+});
+$('#authorIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#undoBtn').onclick = undo;
 $('#flipBtn').onclick = () => {
   state.up = !state.up;
@@ -873,7 +1015,7 @@ $('#search').addEventListener('input', () => {
   if (hit) ensureVisible(hit.id);
 });
 
-$('#backupBtn').onclick = () => { $('#bkText').value = JSON.stringify(state, null, 1); $('#backupModal').hidden = false; };
+$('#backupBtn').onclick = () => { $('#exportModal').hidden = true; $('#bkText').value = JSON.stringify(state, null, 1); $('#backupModal').hidden = false; };
 $('#bkClose').onclick = () => $('#backupModal').hidden = true;
 $('#bkCopy').onclick = () => {
   const t = $('#bkText');
@@ -911,9 +1053,11 @@ function drawTree(s, o = {}) {
     g.fillStyle = EX.title; g.font = '700 32px "Reem Kufi", "IBM Plex Sans Arabic", sans-serif';
     g.fillText(s.title, W / 2, pad + 18);
     g.fillStyle = EX.muted; g.font = '400 16px "IBM Plex Sans Arabic", sans-serif';
-    g.fillText(`${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56);
+    g.fillText(`${s.author ? 'إعداد: ' + s.author + ' · ' : ''}${st.count} فردًا · ${st.gens} أجيال`, W / 2, pad + 56);
   }
-  g.translate(pad - minX + (W - (maxX - minX + pad * 2)) / 2, pad + head - minY);
+  const tX = pad - minX + (W - (maxX - minX + pad * 2)) / 2, tY = pad + head - minY;
+  c.map = { k, tx: tX, ty: tY };
+  g.translate(tX, tY);
   if (hasTrunk(s)) {
     g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y)));
@@ -959,14 +1103,64 @@ function loadJsPDF() {
     sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
   });
 }
-const downloadTreeFile = s => download(new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' }), fname(s.title) + '.json');
+const baseName = s => fname(s.title + (s.author ? ' - إعداد ' + s.author : ''));
+const downloadTreeFile = s => download(new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' }), baseName(s) + '.json');
 
-$('#exportBtn').onclick = () => $('#exportModal').hidden = false;
+const PAGES = { a4: [595, 842], a3: [842, 1191], a2: [1191, 1684] };
+let pvCanvas = null;
+function pageFor(c, size) {
+  if (size === 'fit') return { pw: c.natural.W * 0.75, ph: c.natural.H * 0.75, m: 0 };
+  const [a, b] = PAGES[size], land = c.width > c.height;
+  return { pw: land ? b : a, ph: land ? a : b, m: 28, land };
+}
+function updatePreview() {
+  if (!pvCanvas) return;
+  const size = $('#pdfSize').value, { pw, ph, m, land } = pageFor(pvCanvas, size);
+  const boxW = Math.min(700, $('#exportModal .card').clientWidth - 70), boxH = Math.min(420, innerHeight * 0.45);
+  const f = Math.min(boxW / pw, boxH / ph), page = $('#pvPage');
+  page.style.width = pw * f + 'px'; page.style.height = ph * f + 'px'; page.style.padding = m * f + 'px';
+  page.style.background = m ? EX.bg : '#fff';
+  // names on paper: leaf names are ~18 world px; 1 world px prints at this many points
+  const ptPerPx = m ? Math.min((pw - m * 2) / pvCanvas.natural.W, (ph - m * 2) / pvCanvas.natural.H) : 0.75;
+  const namePt = 18 * ptPerPx, info = $('#pvInfo');
+  const where = size === 'fit' ? 'صفحة واحدة بحجم الشجرة' : `ورقة ${size.toUpperCase()} ${land ? 'بالعرض' : 'بالطول'}`;
+  info.textContent = `${where} · حجم الأسماء على الورق تقريبًا ${namePt.toFixed(namePt < 10 ? 1 : 0)} نقطة` +
+    (size !== 'fit' && namePt < 7 ? ' — صغيرة جدًا للقراءة؛ جرّب مقاسًا أكبر، أو رتّب الشجرة «متقاربة» لتصغر مساحتها.' : namePt < 9 && size !== 'fit' ? ' — مقروءة لكنها صغيرة.' : ' — واضحة.');
+  info.classList.toggle('warn', size !== 'fit' && namePt < 7);
+}
+$('#exportBtn').onclick = async () => {
+  $('#exportModal').hidden = false; $('#pvInfo').textContent = 'جارٍ تجهيز المعاينة…';
+  await fontsReady();
+  pvCanvas = drawTree(state, { title: true, scale: 'auto' });
+  $('#pvImg').src = pvCanvas.toDataURL('image/jpeg', 0.85);
+  updatePreview();
+};
+$('#pdfSize').addEventListener('change', updatePreview);
+$('#exPrint').onclick = async () => {
+  await fontsReady();
+  const c = pvCanvas || drawTree(state, { title: true, scale: 'auto' }), size = $('#pdfSize').value;
+  c.toBlob(b => {
+    if (!b) return toast('الشجرة أكبر من أن تُطبع صورة واحدة');
+    const url = URL.createObjectURL(b), { land } = pageFor(c, size);
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;width:0;height:0;border:0;inset-inline-start:0;bottom:0';
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open(); d.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${esc(state.title)}</title><style>
+      @page{size:${size === 'fit' ? 'auto' : size.toUpperCase() + (land ? ' landscape' : ' portrait')};margin:10mm}
+      html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center}
+      img{max-width:100%;max-height:100%;object-fit:contain}</style></head><body><img src="${url}"></body></html>`); d.close();
+    const img = d.querySelector('img');
+    const go = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 60000); };
+    if (img.complete) go(); else img.onload = go;
+  }, 'image/png');
+};
+$('#saveBtn').onclick = () => { downloadTreeFile(state); toast('الحفظ في المتصفح تلقائي، ونُزّلت نسخة من الملف على جهازك'); };
 $('#exClose').onclick = () => $('#exportModal').hidden = true;
 $('#exPng').onclick = async () => {
   toast('جارٍ تجهيز الصورة…'); await fontsReady();
   const c = drawTree(state, { title: true, scale: 'auto' });
-  c.toBlob(b => { if (!b) return toast('الشجرة أكبر من أن تُحفظ صورة واحدة'); download(b, fname(state.title) + '.png'); toast('حُفظت الصورة'); }, 'image/png');
+  c.toBlob(b => { if (!b) return toast('الشجرة أكبر من أن تُحفظ صورة واحدة'); download(b, baseName(state) + '.png'); toast('حُفظت الصورة'); }, 'image/png');
 };
 $('#exPdf').onclick = async () => {
   toast('جارٍ تجهيز ملف PDF…');
@@ -986,7 +1180,7 @@ $('#exPdf').onclick = async () => {
     doc.setFillColor(EX.bg); doc.rect(0, 0, pw, ph, 'F');
     doc.addImage(img, 'JPEG', (pw - iw) / 2, (ph - ih) / 2, iw, ih);
   }
-  doc.save(fname(state.title) + '.pdf'); toast('حُفظ ملف PDF');
+  doc.save(baseName(state) + '.pdf'); toast('حُفظ ملف PDF');
 };
 $('#exJson').onclick = () => { downloadTreeFile(state); toast('حُفظ ملف الشجرة'); };
 
@@ -1009,7 +1203,7 @@ async function renderHome() {
       <button class="thumb" data-act="open" aria-label="فتح ${esc(e.title)}"></button>
       <div class="pbody">
         <h3 title="${esc(e.title)}">${esc(e.title)}</h3>
-        <p class="meta">${e.count} فردًا · ${e.gens} أجيال · ${fmtDate(e.updated)}</p>
+        <p class="meta">${e.author ? 'إعداد: ' + esc(e.author) + ' · ' : ''}${e.count} فردًا · ${e.gens} أجيال · ${fmtDate(e.updated)}</p>
         <div class="pact">
           <button class="primary" data-act="open">فتح</button>
           <button data-act="dup">نسخة مكررة</button>
@@ -1040,11 +1234,12 @@ $('#grid').addEventListener('click', async e => {
     }
   }
 });
-function openNew() { $('#npRoot').value = ''; $('#npName').value = ''; $('#npModal').hidden = false; $('#npRoot').focus(); }
+function openNew() { $('#npRoot').value = ''; $('#npName').value = ''; let au = ''; try { au = localStorage.getItem('ft-author') || ''; } catch {} $('#npAuthor').value = au; $('#npModal').hidden = false; $('#npRoot').focus(); }
 $('#newProjBtn').onclick = openNew;
 $('#npNo').onclick = () => $('#npModal').hidden = true;
 $('#npYes').onclick = () => {
-  const id = createProject(blankTree($('#npRoot').value.trim(), $('#npName').value.trim()));
+  const au = $('#npAuthor').value.trim(); try { if (au) localStorage.setItem('ft-author', au); } catch {}
+  const id = createProject(blankTree($('#npRoot').value.trim(), $('#npName').value.trim(), au));
   $('#npModal').hidden = true; location.hash = id;
 };
 $('#npRoot').addEventListener('keydown', e => { if (e.key === 'Enter') $('#npYes').click(); });
@@ -1073,7 +1268,9 @@ function openProject(id) {
   $('#search').value = ''; panel.hidden = true; hideConfirm();
   $('#homeBar').hidden = true; $('#home').hidden = true;
   $('#edBar').hidden = false; $('#stage').hidden = false;
-  render(); requestAnimationFrame(fit);
+  let mp = null; try { mp = localStorage.getItem('ft-mini'); } catch {}
+  mini.img = null; setMini(mp === null ? innerWidth > 720 : mp === '1');
+  render(); requestAnimationFrame(() => { fit(); buildMini(); });
 }
 function route() {
   document.querySelectorAll('.modal').forEach(m => m.hidden = true);
