@@ -505,8 +505,7 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false, rootId = s.root
   const Z = lvl >= 2 && !side ? 58 : 0;
   const STEPV = side ? NW + 44 : STEP + (Z ? 34 : 0);
   const TH = lvl >= 1 ? 2 : 3;
-  const colsFor = m => lvl >= 3 ? Math.max(1, Math.ceil(m / 3)) : lvl >= 1 ? (m <= 6 ? 2 : m <= 12 ? 3 : 4) : (m <= 4 ? 2 : m <= 9 ? 3 : 4);
-  const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w + 4, l: h * 1.55 + w * 0.11 }; };
+    const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w + 4, l: h * 1.55 + w * 0.11 }; };
   function contour(items) {
     const lo = {}, hi = {};
     for (const it of items) {
@@ -520,11 +519,11 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false, rootId = s.root
     return { u0: a, u1: b, v0: c, v1: d }; };
   const single = id => ({ items: [{ id, u: 0, v: 0, ...box(id) }], anchor: 0 });
   function cluster(ids) {
-    const m = ids.length, cols = Math.min(m, colsFor(m)), bs = ids.map(box);
-    const ca = Math.max(...bs.map(b => b.a)) + GAP, cl = Math.max(...bs.map(b => b.l)) + (side ? 24 : 8);
+    // brothers sit on both sides of one stem, alternating up it like leaves on a twig (so <=> stem offset)
+    const bs = ids.map(box), ca = Math.max(...bs.map(b => b.a)) + GAP, cl = Math.max(...bs.map(b => b.l)) + (side ? 24 : 8);
     return { anchor: 0, items: ids.map((id, i) => {
-      const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, m - r * cols);
-      return { id, u: (c - (inRow - 1) / 2) * ca, v: r * cl, ...bs[i] };
+      const c = i % 2, r = Math.floor(i / 2), u = (c ? 1 : -1) * (ca / 2 + 8);
+      return { id, u, v: r * cl + (c ? cl / 2 : 0), so: -u, ...bs[i] };
     }) };
   }
   function place(id, d) {
@@ -537,7 +536,7 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false, rootId = s.root
       n.children.forEach((k, i) => {
         const un = place(k, d + 1), e = ext(un.items), leafy = un.items.length === 1, sd = leafy ? (alt2++ % 2) : alt && d === D ? (top[0] <= top[1] ? 0 : 1) : 1;
         const U = sd ? -e.u0 + 6 : -e.u1 - 6, V = top[sd] - e.v0;
-        un.items.forEach(it => placed.push({ ...it, u: it.u + U, v: it.v + V }));
+        un.items.forEach((it, j) => placed.push({ ...it, u: it.u + U, v: it.v + V, ...(j === 0 ? { so: -(it.u + U) } : {}) }));
         top[sd] = V + e.v1 + 10; if (!leafy && sd === 1 && !alt) top[0] = Math.max(top[0], V + 10);
       });
       return { items: [me, ...placed], anchor: 0 };
@@ -571,7 +570,7 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false, rootId = s.root
   return place(rootId, 0).items;
 }
 /* the compaction ladder, from roomiest to tightest; auto picks the first that fits the target shape */
-function packLevels(maxD) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= 1; D--) L.push([3, D, true], [3, D, false]); return L; }
+function packLevels(maxD, minD = 1) { const L = [[0, Infinity], [1, Infinity], [2, Infinity], [3, Infinity]]; for (let D = maxD - 1; D >= minD; D--) L.push([3, D, true], [3, D, false]); return L; }
 const packCache = new Map();
 function packAuto(s, side, tgt) {
   const target = tgt || (side ? 1 / 1.5 : 1.5);
@@ -639,7 +638,7 @@ function treeItems(s) {
     // every arrangement of every son's family, measured once
     const options = sons.map(k => {
       let maxD = 0; (function w(id, d) { maxD = Math.max(maxD, d); s.nodes[id].children.forEach(c => w(c, d + 1)); })(k, 0);
-      return packLevels(maxD).map(([lvl, D, alt]) => { const items = packLayout(s, false, lvl, D, alt, k), e = extent(items); return { items, r: e.W / e.H }; });
+      return packLevels(maxD, 0).map(([lvl, D, alt]) => { const items = packLayout(s, false, lvl, D, alt, k), e = extent(items); return { items, r: e.W / e.H }; });
     });
     const build = T => {
       const B = 15, GAP = 26, acc = { lo: {}, hi: {} }, placed = [], anchors = [];
@@ -691,11 +690,11 @@ function layout(s, o = {}) {
   })(s.rootId, 0);
   const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
   if (st === 'tree') {
-    for (const it of treeItems(s).items) { const q = p[it.id]; q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
+    for (const it of treeItems(s).items) { const q = p[it.id]; q.x = -it.u; q.y = sy * it.v; q.k = 'v'; if (it.so != null) q.so = it.so; }
   } else if (st === 'rows' || side) {
     for (const it of packAuto(s, side).items) {
       const q = p[it.id];
-      if (side) { q.y = it.u; q.x = sy * it.v; q.k = 'h'; } else { q.x = -it.u; q.y = sy * it.v; q.k = 'v'; }
+      if (side) { q.y = it.u; q.x = sy * it.v; q.k = 'h'; } else { q.x = -it.u; q.y = sy * it.v; q.k = 'v'; if (it.so != null) q.so = it.so; }
     }
   } else if (polar) {
     const span = st === 'fan' ? Math.PI - 0.36 : Math.PI * 2, a0 = st === 'fan' ? -0.18 : -Math.PI / 2;
@@ -737,6 +736,10 @@ function branchD(a, b) {
     const rm = (a.r + b.r) / 2, aa = a.ang ?? b.ang, pt = (ang, r) => [r * Math.cos(ang), b.sy * r * Math.sin(ang)];
     const [a1x, a1y] = pt(aa, a.r), [a2x, a2y] = pt(aa, rm), [b1x, b1y] = pt(b.ang, b.r), [b2x, b2y] = pt(b.ang, rm);
     return `M${a.x},${a.y} C${a.x + a2x - a1x},${a.y + a2y - a1y} ${b.x + b2x - b1x},${b.y + b2y - b1y} ${b.x},${b.y}`;
+  }
+  if (b.so != null && Math.abs(b.y - a.y) > 60) {
+    const sx = b.x - b.so, g = b.y < a.y ? -1 : 1, y1 = a.y + g * 44, yb = b.y - g * 14;
+    return `M${a.x},${a.y} C${a.x},${y1} ${sx},${a.y + g * 18} ${sx},${y1} L${sx},${yb} Q${sx},${b.y} ${b.x},${b.y}`;
   }
   const my = (a.y + b.y) / 2; return `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`;
 }
