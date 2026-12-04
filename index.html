@@ -648,13 +648,17 @@ function treeItems(s) {
       let maxD = 0; (function w(id, d) { maxD = Math.max(maxD, d); s.nodes[id].children.forEach(c => w(c, d + 1)); })(k, 0);
       return packLevels(maxD, 0).map(([lvl, D, alt]) => { const items = packLayout(s, false, lvl, D, alt, k), e = extent(items); return { items, r: e.W / e.H }; });
     });
-    const build = T => {
+    const pick = T => options.map(opts => {
+      // the roomiest arrangement of this family whose shape is closest to the wanted upright shape
+      let best = null;
+      opts.forEach((o, j) => { const sc = Math.abs(Math.log(o.r / T)) + j * 0.015; if (!best || sc < best.sc) best = { ...o, sc }; });
+      return best.items;
+    });
+    const pack = (picks, dvs) => {
       const B = 15, GAP = 26, acc = { lo: {}, hi: {} }, placed = [], anchors = [];
-      options.forEach((opts, i) => {
-        // the roomiest arrangement of this family whose shape is closest to the wanted upright shape
-        let best = null;
-        opts.forEach((o, j) => { const sc = Math.abs(Math.log(o.r / T)) + j * 0.015; if (!best || sc < best.sc) best = { ...o, sc }; });
-        const uc = bandContour(best.items, B);
+      picks.forEach((its, i) => {
+        const lifted = dvs[i] ? its.map(it => ({ ...it, v: it.v + dvs[i] })) : its;
+        const uc = bandContour(lifted, B);
         let U = 0;
         if (i) {
           U = -Infinity;
@@ -662,11 +666,18 @@ function treeItems(s) {
           if (U === -Infinity) U = Math.max(...Object.values(acc.hi)) + GAP - Math.min(...Object.values(uc.lo));
           U = Math.max(U, anchors[i - 1] + 30);
         }
-        const sh = best.items.map(it => ({ ...it, u: it.u + U }));
+        const sh = lifted.map(it => ({ ...it, u: it.u + U }));
         const sc = bandContour(sh, B);
         for (const b in sc.lo) { if (!(b in acc.lo) || sc.lo[b] < acc.lo[b]) acc.lo[b] = sc.lo[b]; if (!(b in acc.hi) || sc.hi[b] > acc.hi[b]) acc.hi[b] = sc.hi[b]; }
         placed.push(...sh); anchors.push(U);
       });
+      return { placed, anchors };
+    };
+    const build = T => {
+      const picks = pick(T), flat = pack(picks, picks.map(() => 0));
+      // outer limbs climb: each son is lifted by how far he sits from the trunk, then everything is re-packed
+      const mid = (flat.anchors[0] + flat.anchors[flat.anchors.length - 1]) / 2;
+      const { placed, anchors } = pack(picks, flat.anchors.map(u => Math.min(260, Math.abs(u - mid) * 0.24)));
       const pu = (anchors[0] + anchors[anchors.length - 1]) / 2, base = trunk[trunk.length - 1].v + 104;
       const items = [...trunk, ...placed.map(it => ({ ...it, u: it.u - pu, v: it.v + base }))];
       return { items, e: extent(items) };
