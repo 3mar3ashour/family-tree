@@ -76,7 +76,12 @@ textarea{resize:vertical}
 .dens .ends{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-4px}
 .dens input{width:100%}
 .exrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
-@media (max-width:720px){#mini{display:none}}
+@media (max-width:720px){#mini{display:none}
+  #edBar .brand{flex-wrap:wrap;gap:4px 10px}
+  #titleIn{flex:1 1 150px}
+  #authorIn{order:3;flex:1 1 60%;width:auto}
+  #edBar .stats{order:4}
+  #saved{order:5}}
 .filebtn{position:relative;overflow:hidden;display:inline-flex}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;padding:0}
 
@@ -107,6 +112,7 @@ textarea{resize:vertical}
 .trunk{fill:var(--bark)}
 .groundline{fill:var(--ground)}
 .canopy{fill:var(--canopy)}
+.stem{fill:var(--bs,var(--bark))}
 .node{cursor:grab}
 #svg.dragging,#svg.dragging .node{cursor:grabbing}
 .node.lift .leaf{filter:drop-shadow(0 6px 8px rgb(0 0 0 / .28))}
@@ -745,6 +751,21 @@ function branchD(a, b) {
 }
 const branchW = cnt => Math.min(34, 1.6 + 2.3 * Math.sqrt(cnt - 1));   // a branch is as thick as the family it carries
 function subCounts(s) { const c = {}; (function w(id) { let t = 1; s.nodes[id].children.forEach(k => t += w(k)); return c[id] = t; })(s.rootId); return c; }
+/* shared stems: brothers that rise on one stem get a single tapered stem, thick at the bottom with everything it carries */
+function stemsOf(s, p, cnt, col) {
+  const groups = {};
+  for (const id in p) s.nodes[id].children.forEach(c => {
+    const a = p[id], b = p[c];
+    if (b.so == null || b.k !== 'v' || Math.abs(b.y - a.y) <= 60) return;
+    const sx = b.x - b.so, key = id + '|' + Math.round(sx);
+    const g = groups[key] ||= { sx, a, sum: 0, far: b.y, sg: b.y < a.y ? -1 : 1, c: col[c] };
+    g.sum += cnt[c]; if ((b.y - g.far) * g.sg > 0) g.far = b.y;
+  });
+  return Object.values(groups).map(g => {
+    const y1 = g.a.y + g.sg * 40, y2 = g.far - g.sg * 14, wb = Math.max(3, branchW(g.sum + 1) * 0.85), wt = 1.6;
+    return { d: `M${g.sx - wb / 2},${y1} L${g.sx - wt / 2},${y2} L${g.sx + wt / 2},${y2} L${g.sx + wb / 2},${y1} Z`, c: g.c };
+  });
+}
 const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 56) + 58; };
 const trunkD = (x, y = 0, t = 15) => { const b = t * 2.6; return `M${x-t},${y+8} C${x-t+2},${y+58} ${x-t-3},${y+92} ${x-b},${y+118} L${x+b},${y+118} C${x+t+3},${y+92} ${x+t-2},${y+58} ${x+t},${y+8} Z`; };
 const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
@@ -782,6 +803,7 @@ function render() {
     let cc = ''; for (const id in pos) if (id !== state.rootId) cc += `<circle cx="${pos[id].x.toFixed(1)}" cy="${pos[id].y.toFixed(1)}" r="${canopyR(state, id).toFixed(0)}"/>`;
     extra = `<g class="canopy">${cc}</g>` + extra;
   }
+  for (const st of stemsOf(state, pos, cnt, col)) edges += `<path class="stem"${st.c ? ` style="--bs:${shades(st.c).branch}"` : ''} d="${st.d}"/>`;
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
     n.children.forEach(c => { const bc = col[c] ? ` style="--bs:${shades(col[c]).branch}"` : '';
@@ -1239,6 +1261,7 @@ function drawTree(s, o = {}) {
     g.fillStyle = EX.canopy;
     ids.forEach(id => { if (id === s.rootId) return; g.beginPath(); g.arc(p[id].x, p[id].y, canopyR(s, id), 0, Math.PI * 2); g.fill(); });
   }
+  for (const st of stemsOf(s, p, cnt, col)) { g.fillStyle = st.c ? shades(st.c).branch : EX.bark; g.fill(new Path2D(st.d)); }
   ids.forEach(id => s.nodes[id].children.forEach(cid => {
     g.strokeStyle = col[cid] ? shades(col[cid]).branch : EX.bark;
     g.lineWidth = branchW(cnt[cid]); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
