@@ -112,7 +112,8 @@ textarea{resize:vertical}
 .trunk{fill:var(--bark)}
 .groundline{fill:var(--ground)}
 .canopy{fill:var(--canopy)}
-.stem{fill:var(--bs,var(--bark))}
+.limb{fill:var(--bs,var(--bark))}
+.canopy{filter:url(#soft)}
 .node{cursor:grab}
 #svg.dragging,#svg.dragging .node{cursor:grabbing}
 .node.lift .leaf{filter:drop-shadow(0 6px 8px rgb(0 0 0 / .28))}
@@ -245,6 +246,7 @@ label{font-size:13px;color:var(--muted);margin-bottom:-6px}
 <main id="stage" hidden>
   <svg id="svg" aria-label="شجرة العائلة">
     <defs>
+      <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
       <linearGradient id="leafGrad" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" style="stop-color:var(--leaf)"/>
         <stop offset="1" style="stop-color:var(--leaf-2)"/>
@@ -511,7 +513,7 @@ function packLayout(s, side, lvl = 0, D = Infinity, alt = false, rootId = s.root
   const Z = lvl >= 2 && !side ? 58 : 0;
   const STEPV = side ? NW + 44 : STEP + (Z ? 34 : 0);
   const TH = lvl >= 1 ? 2 : 3;
-    const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w + 4, l: h * 1.55 + w * 0.11 }; };
+    const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return side ? { a: h * 1.55 + 4, l: w } : { a: w + 4, l: h * 1.55 + w * 0.13 }; };
   function contour(items) {
     const lo = {}, hi = {};
     for (const it of items) {
@@ -633,7 +635,7 @@ function treeItems(s) {
   let sig = 't' + (s.density ?? 'a') + '|';
   (function w(id) { const n = s.nodes[id]; sig += id + ':' + n.name + ':' + (n.size || 1) + '('; n.children.forEach(w); sig += ')'; })(s.rootId);
   if (treeCache.has(sig)) return treeCache.get(sig);
-  const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return { a: w + 4, l: h * 1.55 + w * 0.11 }; };
+  const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return { a: w + 4, l: h * 1.55 + w * 0.13 }; };
   // trunk: root and the only-sons above it
   const chain = [s.rootId];
   while (s.nodes[chain[chain.length - 1]].children.length === 1) chain.push(s.nodes[chain[chain.length - 1]].children[0]);
@@ -751,20 +753,50 @@ function branchD(a, b) {
 }
 const branchW = cnt => Math.min(34, 1.6 + 2.3 * Math.sqrt(cnt - 1));   // a branch is as thick as the family it carries
 function subCounts(s) { const c = {}; (function w(id) { let t = 1; s.nodes[id].children.forEach(k => t += w(k)); return c[id] = t; })(s.rootId); return c; }
-/* shared stems: brothers that rise on one stem get a single tapered stem, thick at the bottom with everything it carries */
-function stemsOf(s, p, cnt, col) {
-  const groups = {};
+/* Natural branches: every branch is a filled, tapered shape along a curve (thick where it leaves its father,
+   thin where it reaches the son). Limbs leave a father rising outward and turn up into the son; brothers on
+   one stem share a single tapering stem, and each leaf hangs on a short curved twig. */
+function taper(P, w0, w1, n = 14) {
+  const L = [], R = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    const x = u * u * u * P[0] + 3 * u * u * t * P[2] + 3 * u * t * t * P[4] + t * t * t * P[6];
+    const y = u * u * u * P[1] + 3 * u * u * t * P[3] + 3 * u * t * t * P[5] + t * t * t * P[7];
+    let dx = 3 * u * u * (P[2] - P[0]) + 6 * u * t * (P[4] - P[2]) + 3 * t * t * (P[6] - P[4]);
+    let dy = 3 * u * u * (P[3] - P[1]) + 6 * u * t * (P[5] - P[3]) + 3 * t * t * (P[7] - P[5]);
+    if (Math.hypot(dx, dy) < 1e-6) { dx = P[6] - P[0]; dy = P[7] - P[1]; }
+    const len = Math.hypot(dx, dy) || 1, w = (w0 + (w1 - w0) * t) / 2, nx = -dy / len * w, ny = dx / len * w;
+    L.push(`${(x + nx).toFixed(1)},${(y + ny).toFixed(1)}`); R.push(`${(x - nx).toFixed(1)},${(y - ny).toFixed(1)}`);
+  }
+  return 'M' + L.join(' L') + ' L' + R.reverse().join(' L') + 'Z';
+}
+function limbsOf(s, p, cnt, col) {
+  const out = [], stems = {};
   for (const id in p) s.nodes[id].children.forEach(c => {
-    const a = p[id], b = p[c];
-    if (b.so == null || b.k !== 'v' || Math.abs(b.y - a.y) <= 60) return;
-    const sx = b.x - b.so, key = id + '|' + Math.round(sx);
-    const g = groups[key] ||= { sx, a, sum: 0, far: b.y, sg: b.y < a.y ? -1 : 1, c: col[c] };
-    g.sum += cnt[c]; if ((b.y - g.far) * g.sg > 0) g.far = b.y;
+    const a = p[id], b = p[c]; if (b.k !== 'v') return;
+    const g = b.y < a.y ? -1 : 1, h = Math.abs(b.y - a.y), dx = b.x - a.x;
+    const w0 = branchW(cnt[c]), w1 = Math.max(1.3, branchW(Math.max(1, cnt[c] - 1)) * 0.6);
+    if (b.so != null && h > 60) {
+      const sx = b.x - b.so, key = id + '|' + Math.round(sx);
+      const st = stems[key] ||= { a, sx, g, sum: 0, far: b.y, c: col[c] };
+      st.sum += cnt[c]; if ((b.y - st.far) * g > 0) st.far = b.y;
+      out.push({ d: taper([sx, b.y - g * 34, sx, b.y - g * 10, sx + (b.x - sx) * 0.45, b.y, b.x, b.y], Math.max(2.4, w0 * 0.8), Math.max(1.2, w1)), c: col[c] });
+    } else {
+      out.push({ d: taper([a.x, a.y, a.x + dx * 0.18, a.y + g * h * 0.55, b.x, b.y - g * h * 0.5, b.x, b.y], w0, w1), c: col[c] });
+    }
   });
-  return Object.values(groups).map(g => {
-    const y1 = g.a.y + g.sg * 40, y2 = g.far - g.sg * 14, wb = Math.max(3, branchW(g.sum + 1) * 0.85), wt = 1.6;
-    return { d: `M${g.sx - wb / 2},${y1} L${g.sx - wt / 2},${y2} L${g.sx + wt / 2},${y2} L${g.sx + wb / 2},${y1} Z`, c: g.c };
-  });
+  for (const st of Object.values(stems)) {
+    const { a, sx, g } = st, top = st.far - g * 30, h = Math.abs(top - a.y);
+    out.unshift({ d: taper([a.x, a.y, a.x, a.y + g * Math.min(60, h * 0.3), sx, a.y + g * Math.min(110, h * 0.5), sx, top],
+      Math.max(3, branchW(st.sum + 1) * 0.85), 1.4), c: st.c });
+  }
+  return out;
+}
+/* leaves tilt a little outward from the branch they hang on, like real leaves */
+function leafTilt(s, p, id) {
+  const par = s.nodes[id].parent; if (!par || !p[par]) return leafRot(id);
+  const q = p[id], sx = q.so != null ? q.x - q.so : p[par].x, dx = q.x - sx;
+  return Math.abs(dx) < 6 ? leafRot(id) : dx < 0 ? 7 : -7;
 }
 const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 56) + 58; };
 const trunkD = (x, y = 0, t = 15) => { const b = t * 2.6; return `M${x-t},${y+8} C${x-t+2},${y+58} ${x-t-3},${y+92} ${x-b},${y+118} L${x+b},${y+118} C${x+t+3},${y+92} ${x+t-2},${y+58} ${x+t},${y+8} Z`; };
@@ -803,14 +835,14 @@ function render() {
     let cc = ''; for (const id in pos) if (id !== state.rootId) cc += `<circle cx="${pos[id].x.toFixed(1)}" cy="${pos[id].y.toFixed(1)}" r="${canopyR(state, id).toFixed(0)}"/>`;
     extra = `<g class="canopy">${cc}</g>` + extra;
   }
-  for (const st of stemsOf(state, pos, cnt, col)) edges += `<path class="stem"${st.c ? ` style="--bs:${shades(st.c).branch}"` : ''} d="${st.d}"/>`;
+  for (const L of limbsOf(state, pos, cnt, col)) edges += `<path class="limb"${L.c ? ` style="--bs:${shades(L.c).branch}"` : ''} d="${L.d}"/>`;
   for (const id in pos) {
     const n = state.nodes[id], a = pos[id];
-    n.children.forEach(c => { const bc = col[c] ? ` style="--bs:${shades(col[c]).branch}"` : '';
+    n.children.forEach(c => { if (pos[c].k === 'v') return; const bc = col[c] ? ` style="--bs:${shades(col[c]).branch}"` : '';
       edges += `<path class="branch"${bc} stroke-width="${branchW(cnt[c]).toFixed(1)}" d="${branchD(a, pos[c])}"/>`; });
     const lc = col[id], sh = lc && shades(lc); if (lc) grads.add(lc);
     const vars = lc ? ` style="--lf:url(#lg${lc.slice(1)});--ls:${sh.stroke};--lv:${sh.vein};--li:${sh.ink}"` : '';
-    const { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
+    const { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafTilt(state, pos, id);
     const isMatch = q && n.name.includes(q);
     const cls = ['node', id === selected ? 'sel' : '', isMatch ? 'match' : '', q && !isMatch ? 'dim' : '',
       dragIds && dragIds.has(id) ? 'lift' : '', id === dropId ? 'drop' : ''].join(' ');
@@ -1259,14 +1291,17 @@ function drawTree(s, o = {}) {
   const col = colorsOf(s), cnt = subCounts(s); g.lineCap = 'round';
   if (styleOf(s) === 'tree' && ids.length > 2) {
     g.fillStyle = EX.canopy;
+    g.filter = `blur(${(16 * k).toFixed(1)}px)`;
     ids.forEach(id => { if (id === s.rootId) return; g.beginPath(); g.arc(p[id].x, p[id].y, canopyR(s, id), 0, Math.PI * 2); g.fill(); });
+    g.filter = 'none';
   }
-  for (const st of stemsOf(s, p, cnt, col)) { g.fillStyle = st.c ? shades(st.c).branch : EX.bark; g.fill(new Path2D(st.d)); }
+  for (const L of limbsOf(s, p, cnt, col)) { g.fillStyle = L.c ? shades(L.c).branch : EX.bark; g.fill(new Path2D(L.d)); }
   ids.forEach(id => s.nodes[id].children.forEach(cid => {
+    if (p[cid].k === 'v') return;
     g.strokeStyle = col[cid] ? shades(col[cid]).branch : EX.bark;
     g.lineWidth = branchW(cnt[cid]); g.stroke(new Path2D(branchD(p[id], p[cid]))); }));
   ids.forEach(id => {
-    const a = p[id], n = s.nodes[id], { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafRot(id);
+    const a = p[id], n = s.nodes[id], { w, h, fs } = leafSize(n.name, sizeOf(n)), rot = leafTilt(s, p, id);
     g.save(); g.translate(a.x, a.y);
     g.save(); g.rotate(rot * Math.PI / 180);
     const gr = g.createLinearGradient(0, -h * .75, 0, h * .75); const sh = col[id] && shades(col[id]);
