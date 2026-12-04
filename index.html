@@ -742,7 +742,7 @@ function branchD(a, b) {
 }
 const branchW = cnt => Math.min(34, 1.6 + 2.3 * Math.sqrt(cnt - 1));   // a branch is as thick as the family it carries
 function subCounts(s) { const c = {}; (function w(id) { let t = 1; s.nodes[id].children.forEach(k => t += w(k)); return c[id] = t; })(s.rootId); return c; }
-const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 50) + 34; };
+const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 56) + 58; };
 const trunkD = (x, y = 0, t = 15) => { const b = t * 2.6; return `M${x-t},${y+8} C${x-t+2},${y+58} ${x-t-3},${y+92} ${x-b},${y+118} L${x+b},${y+118} C${x+t+3},${y+92} ${x+t-2},${y+58} ${x+t},${y+8} Z`; };
 const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
 
