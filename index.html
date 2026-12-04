@@ -67,7 +67,7 @@ textarea{resize:vertical}
 #mini .mini-lbl{position:absolute;inset-block-start:4px;inset-inline-start:8px;font-size:11px;color:#5D6B5A;pointer-events:none}
 .zoom #miniBtn[aria-pressed="true"]{background:var(--surface-2);border-color:var(--accent)}
 .pv{display:grid;place-items:center;background:var(--surface-2);border-radius:12px;padding:14px;min-height:260px}
-.page{background:#fff;box-shadow:0 2px 10px rgb(0 0 0 / .18);display:grid;place-items:center;overflow:hidden;max-width:100%}
+.page{box-sizing:border-box;background:#fff;box-shadow:0 2px 10px rgb(0 0 0 / .18);display:grid;place-items:center;overflow:hidden;max-width:100%}
 .page img{max-width:100%;max-height:100%;display:block}
 .pvinfo{font-size:13px;color:var(--muted);line-height:1.6}
 .pvinfo.warn{color:var(--danger)}
@@ -612,82 +612,114 @@ function packAuto(s, side, tgt) {
   return res;
 }
 const packFor = s => { const st = styleOf(s); return packAuto(s, st === 'side', st === 'tree' ? 1.15 : 0); };
-/* Real-tree layout. The single-son lineage from the root is the trunk. At the first fork the main limbs
-   spread sideways; above each son his family rises as an upright, gathered block (packed by outline, so no
-   two leaves ever touch). How tall and narrow the blocks are is chosen so the whole tree looks like a full
-   crown, or set by the user with the density slider. */
-const TREE_T = [1.1, 0.8, 0.6, 0.45, 0.33, 0.24];
-const treeCache = new Map();
-function bandContour(items, B) {
-  const lo = {}, hi = {};
-  for (const it of items) {
-    const b0 = Math.floor((it.v - it.l / 2) / B), b1 = Math.floor((it.v + it.l / 2) / B), l = it.u - it.a / 2, r = it.u + it.a / 2;
-    for (let b = b0; b <= b1; b++) { if (!(b in lo) || l < lo[b]) lo[b] = l; if (!(b in hi) || r > hi[b]) hi[b] = r; }
-  }
-  return { lo, hi };
-}
+/* Real-tree layout, grown like a real tree. The single-son lineage from the root is the trunk. From the top
+   of the trunk the main limbs fan out — the outer ones low and wide, the middle ones straight up — and every
+   limb forks again and again, each son leaving his father in his own direction inside his father's share of
+   the crown, so the tips form a rounded dome. Sons without children sit close around their father like a
+   bunch of leaves at the end of a twig. Every leaf is placed only where it touches no other leaf and lies on
+   no branch, and no branch passes over a leaf. How wide the crown opens is chosen automatically, or set by
+   the user with the density slider. */
+const TREE_T = [1.55, 1.4, 1.25, 1.1, 0.95, 0.8];
+const treeCache = new Map(), treeLast = new Map();
 function extent(items) {
   let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
   for (const it of items) { a = Math.min(a, it.u - it.a / 2); b = Math.max(b, it.u + it.a / 2); c = Math.min(c, it.v - it.l / 2); d = Math.max(d, it.v + it.l / 2); }
   return { u0: a, u1: b, v0: c, v1: d, W: b - a, H: d - c };
+}
+// does segment p→q pass through the rectangle?
+function segHitsBox(px, py, qx, qy, x0, y0, x1, y1) {
+  let t0 = 0, t1 = 1; const dx = qx - px, dy = qy - py;
+  for (const [p, q] of [[-dx, px - x0], [dx, x1 - px], [-dy, py - y0], [dy, y1 - py]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
 }
 function treeItems(s) {
   let sig = 't' + (s.density ?? 'a') + '|';
   (function w(id) { const n = s.nodes[id]; sig += id + ':' + n.name + ':' + (n.size || 1) + '('; n.children.forEach(w); sig += ')'; })(s.rootId);
   if (treeCache.has(sig)) return treeCache.get(sig);
   const box = id => { const n = s.nodes[id], { w, h } = leafSize(n.name, sizeOf(n)); return { a: w + 4, l: h * 1.55 + w * 0.13 }; };
-  // trunk: root and the only-sons above it
   const chain = [s.rootId];
   while (s.nodes[chain[chain.length - 1]].children.length === 1) chain.push(s.nodes[chain[chain.length - 1]].children[0]);
   const TSTEP = 96, trunk = chain.map((id, i) => ({ id, u: 0, v: i * TSTEP, ...box(id) }));
-  const fork = chain[chain.length - 1], sons = s.nodes[fork].children;
+  const fork = chain[chain.length - 1];
   let res = { items: trunk, level: 0, count: TREE_T.length };
-  if (sons.length) {
-    // every arrangement of every son's family, measured once
-    const options = sons.map(k => {
-      let maxD = 0; (function w(id, d) { maxD = Math.max(maxD, d); s.nodes[id].children.forEach(c => w(c, d + 1)); })(k, 0);
-      return packLevels(maxD, 0).map(([lvl, D, alt]) => { const items = packLayout(s, false, lvl, D, alt, k), e = extent(items); return { items, r: e.W / e.H }; });
-    });
-    const pick = T => options.map(opts => {
-      // the roomiest arrangement of this family whose shape is closest to the wanted upright shape
-      let best = null;
-      opts.forEach((o, j) => { const sc = Math.abs(Math.log(o.r / T)) + j * 0.015; if (!best || sc < best.sc) best = { ...o, sc }; });
-      return best.items;
-    });
-    const pack = (picks, dvs) => {
-      const B = 15, GAP = 26, acc = { lo: {}, hi: {} }, placed = [], anchors = [];
-      picks.forEach((its, i) => {
-        const lifted = dvs[i] ? its.map(it => ({ ...it, v: it.v + dvs[i] })) : its;
-        const uc = bandContour(lifted, B);
-        let U = 0;
-        if (i) {
-          U = -Infinity;
-          for (const b in uc.lo) if (b in acc.hi) U = Math.max(U, acc.hi[b] + GAP - uc.lo[b]);
-          if (U === -Infinity) U = Math.max(...Object.values(acc.hi)) + GAP - Math.min(...Object.values(uc.lo));
-          U = Math.max(U, anchors[i - 1] + 30);
+  if (s.nodes[fork].children.length) {
+    const cnt = {}, wt = {};
+    (function w(id) {
+      const ch = s.nodes[id].children; let c = 1, t = 0;
+      ch.forEach(k => { w(k); c += cnt[k]; t += wt[k]; });
+      cnt[id] = c; wt[id] = ch.length ? Math.max(1.2, t) : 0.62;   // a son's share of the crown follows the family he carries
+    })(fork);
+    const build = PHI => {
+      const G = 7, CELL = 160, grid = new Map(), items = trunk.map(t => ({ ...t })), at = {};
+      const cells = (x0, y0, x1, y1, f) => {
+        for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
+          for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) f(i * 7919 + j * 104729);
+      };
+      const rect = it => [it.u - it.a / 2 - G, it.v - it.l / 2 - G, it.u + it.a / 2 + G, it.v + it.l / 2 + G];
+      const put = (o, x0, y0, x1, y1) => cells(x0, y0, x1, y1, k => { let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(o); });
+      const addBox = it => { const r = rect(it); put({ b: r, id: it.id }, ...r); };
+      const addSeg = (a, b) => put({ s: [a.u, a.v, b.u, b.v], a: a.id, z: b.id }, Math.min(a.u, b.u), Math.min(a.v, b.v), Math.max(a.u, b.u), Math.max(a.v, b.v));
+      items.forEach((it, i) => { at[it.id] = it; addBox(it); if (i) addSeg(items[i - 1], it); });
+      // a spot is free when the leaf touches no leaf or branch and the branch to it crosses no leaf
+      const free = (c, par, strict) => {
+        const r = rect(c), seen = new Set(); let ok = true;
+        cells(r[0], r[1], r[2], r[3], k => { if (!ok) return; for (const o of grid.get(k) || []) {
+          if (seen.has(o)) continue; seen.add(o);
+          if (o.b) { if (r[0] < o.b[2] && r[2] > o.b[0] && r[1] < o.b[3] && r[3] > o.b[1]) { ok = false; return; } }
+          else if (strict && o.z !== par.id && segHitsBox(...o.s, ...r)) { ok = false; return; }
+        } });
+        if (!ok || !strict) return ok;
+        const seen2 = new Set();
+        cells(Math.min(par.u, c.u), Math.min(par.v, c.v), Math.max(par.u, c.u), Math.max(par.v, c.v), k => { if (!ok) return; for (const o of grid.get(k) || []) {
+          if (!o.b || o.id === par.id || seen2.has(o)) continue; seen2.add(o);
+          const [x0, y0, x1, y1] = o.b;
+          if (segHitsBox(par.u, par.v, c.u, c.v, x0 + G, y0 + G, x1 - G, y1 - G)) { ok = false; return; }
+        } });
+        return ok;
+      };
+      const C = at[fork], floorV = C.v - 30, sec = { [fork]: [-PHI, PHI] }, queue = [fork];
+      while (queue.length) {
+        const id = queue.shift(), par = at[id], ch = s.nodes[id].children, [s0, s1] = sec[id];
+        let tot = 0; ch.forEach(k => tot += wt[k]);
+        let cur = s0;
+        for (const k of ch) { sec[k] = [cur, cur + (s1 - s0) * wt[k] / tot]; cur = sec[k][1]; }
+        // sons with families first (their limbs need a clear way out), then the leaves fill in around them
+        for (const k of [...ch.filter(k => s.nodes[k].children.length), ...ch.filter(k => !s.nodes[k].children.length)]) {
+          const [c0, c1] = sec[k], phi = (c0 + c1) / 2, leafy = !s.nodes[k].children.length, b = box(k);
+          const devs = leafy ? [0, 0.05, -0.05, 0.1, -0.1, 0.16, -0.16, 0.24, -0.24] : [0, 0.04, -0.04, 0.08, -0.08, 0.13, -0.13];
+          // every son grows outward from the top of the trunk, a step beyond his father, inside his own share
+          const R0 = Math.hypot(par.u - C.u, par.v - C.v) + (id === fork ? 150 + 12 * Math.sqrt(cnt[k]) : leafy ? 64 : 92);
+          const lo = leafy ? s0 : c0, hi = leafy ? s1 : c1;
+          let spot = null;
+          for (let pass = 0; pass < 2 && !spot; pass++)
+            for (let r = R0; r < R0 + (pass ? 3000 : 500) && !spot; r += 12)
+              for (const dv of devs) {
+                const f = Math.max(lo, Math.min(hi, phi + dv * Math.max(1, 260 / r))), c = { id: k, u: C.u + r * Math.sin(f), v: C.v + r * Math.cos(f), ...b, dir: f };
+                if (c.v < floorV) continue;
+                if (free(c, par, pass === 0)) { spot = c; break; }
+              }
+          items.push(spot); at[k] = spot; addBox(spot); addSeg(par, spot); queue.push(k);
         }
-        const sh = lifted.map(it => ({ ...it, u: it.u + U }));
-        const sc = bandContour(sh, B);
-        for (const b in sc.lo) { if (!(b in acc.lo) || sc.lo[b] < acc.lo[b]) acc.lo[b] = sc.lo[b]; if (!(b in acc.hi) || sc.hi[b] > acc.hi[b]) acc.hi[b] = sc.hi[b]; }
-        placed.push(...sh); anchors.push(U);
-      });
-      return { placed, anchors };
-    };
-    const build = T => {
-      const picks = pick(T), flat = pack(picks, picks.map(() => 0));
-      // outer limbs climb: each son is lifted by how far he sits from the trunk, then everything is re-packed
-      const mid = (flat.anchors[0] + flat.anchors[flat.anchors.length - 1]) / 2;
-      const { placed, anchors } = pack(picks, flat.anchors.map(u => Math.min(260, Math.abs(u - mid) * 0.24)));
-      const pu = (anchors[0] + anchors[anchors.length - 1]) / 2, base = trunk[trunk.length - 1].v + 104;
-      const items = [...trunk, ...placed.map(it => ({ ...it, u: it.u - pu, v: it.v + base }))];
+      }
       return { items, e: extent(items) };
     };
     const fixed = Number.isInteger(s.density) ? Math.min(s.density, TREE_T.length - 1) : -1;
     if (fixed >= 0) res = { items: build(TREE_T[fixed]).items, level: fixed, count: TREE_T.length };
     else {
       let best = null;
-      TREE_T.forEach((T, i) => { const b = build(T), r = b.e.W / b.e.H, sc = Math.abs(Math.log(r / 1.25)) + i * 0.03; if (!best || sc < best.sc) best = { items: b.items, sc, level: i }; });
+      // after the first look only the neighbours of the last choice are tried, so editing stays quick
+      const last = treeLast.get(s.rootId);
+      TREE_T.forEach((T, i) => {
+        if (last != null && Math.abs(i - last) > 1) return;
+        const b = build(T), r = b.e.W / b.e.H, sc = Math.abs(Math.log(r / 1.3)) + 0.5 * Math.log(b.e.W * b.e.H / 1e6 + 1);
+        if (!best || sc < best.sc) best = { items: b.items, sc, level: i };
+      });
       res = { items: best.items, level: best.level, count: TREE_T.length };
+      treeLast.set(s.rootId, best.level);
     }
   }
   if (treeCache.size > 20) treeCache.clear();
@@ -709,7 +741,7 @@ function layout(s, o = {}) {
   })(s.rootId, 0);
   const total = Math.max(cursor, 1), sy = s.up ? -1 : 1;
   if (st === 'tree') {
-    for (const it of treeItems(s).items) { const q = p[it.id]; q.x = -it.u; q.y = sy * it.v; q.k = 'v'; if (it.so != null) q.so = it.so; }
+    for (const it of treeItems(s).items) { const q = p[it.id]; q.x = -it.u; q.y = sy * it.v; q.k = 'v'; if (it.dir != null) { q.ux = -Math.sin(it.dir); q.uy = sy * Math.cos(it.dir); } }
   } else if (st === 'rows' || side) {
     for (const it of packAuto(s, side).items) {
       const q = p[it.id];
@@ -787,7 +819,12 @@ function limbsOf(s, p, cnt, col) {
     const a = p[id], b = p[c]; if (b.k !== 'v') return;
     const g = b.y < a.y ? -1 : 1, h = Math.abs(b.y - a.y), dx = b.x - a.x;
     const w0 = branchW(cnt[c]), w1 = Math.max(1.3, branchW(Math.max(1, cnt[c] - 1)) * 0.6);
-    if (b.so != null && h > 60) {
+    if (b.ux != null) {
+      // the limb leaves the father along his own growth, then bends toward the son
+      const len = Math.hypot(dx, b.y - a.y) || 1, sx = dx / len, sy = (b.y - a.y) / len, aux = a.ux ?? 0, auy = a.uy ?? (s.up ? -1 : 1);
+      const mx = aux * 0.6 + sx, my = auy * 0.6 + sy, ml = Math.hypot(mx, my) || 1;
+      out.push({ d: taper([a.x, a.y, a.x + mx / ml * len * 0.34, a.y + my / ml * len * 0.34, b.x - sx * len * 0.3, b.y - sy * len * 0.3, b.x, b.y], w0 * 1.35, w1 * 1.2), c: col[c] });
+    } else if (b.so != null && h > 60) {
       const sx = b.x - b.so, key = id + '|' + Math.round(sx);
       const st = stems[key] ||= { a, sx, g, sum: 0, far: b.y, c: col[c] };
       st.sum += cnt[c]; if ((b.y - st.far) * g > 0) st.far = b.y;
@@ -810,7 +847,13 @@ function leafTilt(s, p, id) {
   return Math.abs(dx) < 6 ? leafRot(id) : dx < 0 ? 7 : -7;
 }
 const canopyR = (s, id) => { const n = s.nodes[id], { w } = leafSize(n.name, sizeOf(n)); return Math.max(w / 2, 56) + 58; };
-const trunkD = (x, y = 0, t = 15) => { const b = t * 2.6; return `M${x-t},${y+8} C${x-t+2},${y+58} ${x-t-3},${y+92} ${x-b},${y+118} L${x+b},${y+118} C${x+t+3},${y+92} ${x+t-2},${y+58} ${x+t},${y+8} Z`; };
+const trunkD = (x, y = 0, t = 15, h = 118) => { const b = t * 2.6, k = h / 118; return `M${x-t},${y+8} C${x-t+2},${y+58*k} ${x-t-3},${y+92*k} ${x-b},${y+h} L${x+b},${y+h} C${x+t+3},${y+92*k} ${x+t-2},${y+58*k} ${x+t},${y+8} Z`; };
+/* the natural tree stands on a taller trunk that spreads into roots */
+const trunkOf = s => { const n = statsOf(s).count, t = Math.max(15, branchW(n) * 0.62); return { t, h: styleOf(s) === 'tree' ? Math.round(118 + 11 * Math.sqrt(n)) : 118 }; };
+const rootsD = (x, y, t, h) => [[-1, 1, 22], [1, 1, 20], [-1, 0.55, 34], [1, 0.6, 32], [-1, 0.25, 14], [1, 0.3, 16]].map(([g, L, dy]) => {
+  const len = t * 3.4 * L + 26, b = t * 2.2;
+  return taper([x + g * t * 0.6, y + h - 8, x + g * (b * 0.8), y + h - 1, x + g * (b + len * 0.55), y + h + dy * 0.45, x + g * (b + len), y + h + dy], t * 0.62 * (0.5 + L * 0.5), 1.1, 10);
+});
 const hasOffsets = s => Object.values(s.nodes).some(n => n.ox || n.oy);
 
 /* ---------- editor state ---------- */
@@ -838,8 +881,9 @@ function render() {
   let edges = '', leaves = '', extra = '';
   if (hasTrunk(state)) {
     const { x, y } = pos[state.rootId];
-    const tw = Math.max(15, branchW(statsOf(state).count) * 0.62);
-    extra = `<ellipse class="groundline" cx="${x}" cy="${y + 118}" rx="${Math.max(130, tw * 5)}" ry="9"/><path class="trunk" d="${trunkD(x, y, tw)}"/>`;
+    const { t: tw, h: th } = trunkOf(state);
+    extra = `<ellipse class="groundline" cx="${x}" cy="${y + th}" rx="${Math.max(130, tw * 5)}" ry="9"/><path class="trunk" d="${trunkD(x, y, tw, th)}"/>` +
+      (th > 118 ? rootsD(x, y, tw, th).map(d => `<path class="trunk" d="${d}"/>`).join('') : '');
   }
   const col = colorsOf(state), grads = new Set(), cnt = subCounts(state);
   if (styleOf(state) === 'tree' && Object.keys(pos).length > 2) {
@@ -1273,7 +1317,8 @@ function drawTree(s, o = {}) {
     minX = Math.min(minX, a.x - NW * z / 2 - 8); maxX = Math.max(maxX, a.x + NW * z / 2 + 8);
     minY = Math.min(minY, a.y - NH * z / 2 - 10); maxY = Math.max(maxY, a.y + NH * z / 2 + 10);
     if (styleOf(s) === 'tree' && id !== s.rootId) { const cr = canopyR(s, id); minX = Math.min(minX, a.x - cr); maxX = Math.max(maxX, a.x + cr); minY = Math.min(minY, a.y - cr); maxY = Math.max(maxY, a.y + cr); } });
-  if (hasTrunk(s)) { maxY = Math.max(maxY, r.y + 130); minX = Math.min(minX, r.x - 135); maxX = Math.max(maxX, r.x + 135); }
+  const TK = trunkOf(s);
+  if (hasTrunk(s)) { maxY = Math.max(maxY, r.y + TK.h + 40); minX = Math.min(minX, r.x - 135 - TK.t * 4); maxX = Math.max(maxX, r.x + 135 + TK.t * 4); }
   const hs = o.title ? Math.max(1, (maxX - minX) / 1300) : 1;          // title grows with big trees so it stays readable
   const pad = o.pad ?? 48, head = o.title ? 96 * hs : 0;
   const W = Math.max(maxX - minX + pad * 2, o.title ? 520 : 0), H = maxY - minY + pad * 2 + head;
@@ -1296,8 +1341,9 @@ function drawTree(s, o = {}) {
   c.map = { k, tx: tX, ty: tY };
   g.translate(tX, tY);
   if (hasTrunk(s)) {
-    g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + 118, 130, 9, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y, Math.max(15, branchW(ids.length) * 0.62))));
+    g.fillStyle = EX.ground; g.beginPath(); g.ellipse(r.x, r.y + TK.h, Math.max(130, TK.t * 5), 9, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = EX.bark; g.fill(new Path2D(trunkD(r.x, r.y, TK.t, TK.h)));
+    if (TK.h > 118) rootsD(r.x, r.y, TK.t, TK.h).forEach(d => g.fill(new Path2D(d)));
   }
   const col = colorsOf(s), cnt = subCounts(s); g.lineCap = 'round';
   if (styleOf(s) === 'tree' && ids.length > 2) {
@@ -1364,6 +1410,7 @@ function updatePreview() {
   const boxW = Math.min(700, $('#exportModal .card').clientWidth - 70), boxH = Math.min(420, innerHeight * 0.45);
   const f = Math.min(boxW / pw, boxH / ph), page = $('#pvPage');
   page.style.width = pw * f + 'px'; page.style.height = ph * f + 'px'; page.style.padding = m * f + 'px';
+  const im = $('#pvImg'); im.style.maxWidth = (pw - m * 2) * f + 'px'; im.style.maxHeight = (ph - m * 2) * f + 'px';
   page.style.background = m ? EX.bg : '#fff';
   // names on paper: leaf names are ~18 world px; 1 world px prints at this many points
   const ptPerPx = m ? Math.min((pw - m * 2) / pvCanvas.natural.W, (ph - m * 2) / pvCanvas.natural.H) : 0.75;
